@@ -30,9 +30,11 @@
 LANGUAGES = [
     {"id": "python", "label": "Python 3", "monaco_language": "python", "available": True},
     {"id": "javascript", "label": "JavaScript (Node-style)", "monaco_language": "javascript", "available": True},
-    {"id": "c", "label": "C (GCC)", "monaco_language": "c", "available": False},
-    {"id": "cpp", "label": "C++ (GCC)", "monaco_language": "cpp", "available": False},
-    {"id": "java", "label": "Java", "monaco_language": "java", "available": False},
+    # C / C++ / Java are compiled + run on the backend (models/executor.py),
+    # "server_side": True tells the frontend not to run them in the browser.
+    {"id": "c", "label": "C (GCC)", "monaco_language": "c", "available": True, "server_side": True},
+    {"id": "cpp", "label": "C++ (GCC)", "monaco_language": "cpp", "available": True, "server_side": True},
+    {"id": "java", "label": "Java", "monaco_language": "java", "available": True, "server_side": True},
 ]
 
 LANGUAGES_BY_ID = {lang["id"]: lang for lang in LANGUAGES}

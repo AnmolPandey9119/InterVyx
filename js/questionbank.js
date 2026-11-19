@@ -252,7 +252,7 @@
    // supply the stdin to run against and grade the resulting output.
    // This is the ungraded, one-off "practice a single problem" flow —
    // no attempt_id is sent, so nothing here counts toward a Coding Round.
-   // C/C++/Java show as "Coming soon" — no in-browser runtime for them yet.
+   // C/C++/Java are compiled and run on the backend (models/executor.py).
    // ────────────────────────────────────────────
    const QB_CM_MODE = {
      c: 'text/x-csrc', cpp: 'text/x-c++src', java: 'text/x-java',
@@ -386,7 +386,7 @@
      if (qbEditorBusy || !qbEditorQuestion) return;
      const language = document.getElementById('qbLangSelect').value;
      if (!window.HVCodeRunner.isAvailable(language)) {
-       showToast('This language is coming soon — try Python or JavaScript for now.', true);
+       showToast('That language is not supported yet.', true);
        return;
      }
      qbEditorBusy = true;
@@ -404,14 +404,15 @@
        : `/api/coding/questions/${qbEditorQuestion.id}/submit`;
 
      try {
-       const { cases } = await apiGet(`/api/coding/questions/${qbEditorQuestion.id}/cases?mode=${mode}`);
+       const serverSide = window.HVCodeRunner.isServerSide(language);
+       const { cases } = serverSide ? { cases: [] } : await apiGet(`/api/coding/questions/${qbEditorQuestion.id}/cases?mode=${mode}`);
        const clientResults = [];
        for (const c of cases) {
          const r = await window.HVCodeRunner.run(language, sourceCode, c.input);
          clientResults.push({ case_id: c.case_id, actual_output: r.output || '', error: r.error || null, timed_out: !!r.timed_out });
        }
        const body = mode === 'run'
-         ? { language, results: clientResults }
+         ? { language, source_code: sourceCode, results: clientResults }
          : { language, source_code: sourceCode, results: clientResults };
        const result = await apiPost(path, body);
        const total = result.total_count;
@@ -419,8 +420,10 @@
        const bannerLabel = mode === 'run'
          ? `${passed}/${total} sample case${total === 1 ? '' : 's'} passed`
          : (result.is_solved ? 'All test cases passed!' : `${passed}/${total} test cases passed`);
+       const compileHtml = result.compile_error ? `<pre class="qb-coding-note" style="white-space:pre-wrap;color:#f87171;">${escapeHtml(result.compile_error)}</pre>` : '';
        wrap.innerHTML = `
          <div class="qb-result-banner-run ${passed === total ? 'pass' : 'fail'}">${passed === total ? '✅ ' : ''}${bannerLabel}</div>
+         ${compileHtml}
          ${qbRenderCaseResults(result.results)}
        `;
        if (mode === 'submit') {

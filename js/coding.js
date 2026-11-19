@@ -434,6 +434,7 @@
    // { case_id, actual_output, error, timed_out } array the backend's
    // /run and /submit endpoints expect for grading.
    async function runCasesInBrowser(language, sourceCode, cases) {
+     if (window.HVCodeRunner.isServerSide(language)) return []; // the backend runs C/C++/Java itself
      const out = [];
      for (const c of cases) {
        const r = await window.HVCodeRunner.run(language, sourceCode, c.input);
@@ -445,7 +446,7 @@
    document.getElementById('crRunBtn').addEventListener('click', async () => {
      if (crBusy) return;
      if (!window.HVCodeRunner.isAvailable(crSelectedLanguage)) {
-       showToast('This language is coming soon — try Python or JavaScript for now.', true);
+       showToast('That language is not supported yet.', true);
        return;
      }
      crBusy = true;
@@ -455,7 +456,7 @@
    
      const q = crQuestions[crCurrentIndex];
      const wrap = document.getElementById('crResultsWrap');
-     wrap.innerHTML = '<div class="cr-hint" style="padding:1rem 0;">Running your code against sample cases…</div>';
+     wrap.innerHTML = '<div class="cr-hint" style="padding:1rem 0;">Running your code against sample cases…' + (window.HVCodeRunner.isServerSide(crSelectedLanguage) ? ' (compiling on the server — can take a few seconds)' : '') + '</div>';
    
      try {
        const { cases } = await apiGet(`/api/coding/questions/${q.id}/cases?mode=run`);
@@ -463,10 +464,12 @@
        const clientResults = await runCasesInBrowser(crSelectedLanguage, sourceCode, cases);
        const result = await apiPost(`/api/coding/questions/${q.id}/run`, {
          language: crSelectedLanguage,
+         source_code: sourceCode,
          results: clientResults,
        });
        const banner = `<div class="cr-result-banner ${result.passed_count === result.total_count ? 'pass' : 'fail'}">${result.passed_count}/${result.total_count} sample case${result.total_count === 1 ? '' : 's'} passed</div>`;
-       wrap.innerHTML = banner + renderCaseResults(result.results || []);
+       const compileHtml = result.compile_error ? `<div class="cr-compile-error">${escapeHtml(result.compile_error)}</div>` : '';
+       wrap.innerHTML = banner + compileHtml + renderCaseResults(result.results || []);
      } catch (err) {
        console.error(err);
        wrap.innerHTML = '';
@@ -481,7 +484,7 @@
    document.getElementById('crSubmitBtn').addEventListener('click', async () => {
      if (crBusy) return;
      if (!window.HVCodeRunner.isAvailable(crSelectedLanguage)) {
-       showToast('This language is coming soon — try Python or JavaScript for now.', true);
+       showToast('That language is not supported yet.', true);
        return;
      }
      crBusy = true;

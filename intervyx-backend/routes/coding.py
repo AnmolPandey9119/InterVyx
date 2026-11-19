@@ -54,6 +54,7 @@ from models.languages import (
     normalize_output, get_starter_code,
 )
 from routes.auth import get_current_user
+from models import executor
 import random
 
 router = APIRouter()
@@ -80,13 +81,15 @@ class CaseResult(BaseModel):
 
 class RunCodeRequest(BaseModel):
     language: str
-    results: List[CaseResult]
+    # C / C++ / Java run on the server: send source_code, no results.
+    source_code: Optional[str] = Field(None, max_length=config.MAX_SOURCE_CODE_CHARS)
+    results: List[CaseResult] = []
 
 
 class SubmitCodeRequest(BaseModel):
     language: str
     source_code: str = Field(..., max_length=config.MAX_SOURCE_CODE_CHARS)
-    results: List[CaseResult]
+    results: List[CaseResult] = []
     attempt_id: Optional[int] = None
     time_taken_seconds: int = 0
 
@@ -139,11 +142,31 @@ def _require_available_language(language: str):
         label = LANGUAGES_BY_ID[language]["label"]
         raise HTTPException(
             status_code=400,
-            detail=f"{label} isn't available yet -- it's coming soon. Try Python or JavaScript for now.",
+            detail=f"{label} isn't available yet -- it's coming soon. Try another language for now.",
         )
 
 
-def _grade_cases(cases: List[CodingTestCase], client_results: List[CaseResult]) -> dict:
+def _server_side_results(language: str, source_code: str, cases: List[CodingTestCase]):
+    """C / C++ / Java: compile and run on the server (models/executor.py).
+    Returns (client_results, compile_error) so the same _grade_cases path
+    can grade them. Nothing the browser says is trusted for these."""
+    ordered = sorted(cases, key=lambda t: t.order_index)
+    try:
+        out = executor.run_cases(language, source_code, [tc.input for tc in ordered])
+    except executor.ExecutorBusy:
+        raise HTTPException(status_code=503, detail="The code runner is busy right now. Please try again in a few seconds.")
+    except FileNotFoundError:
+        raise HTTPException(status_code=503, detail="This language isn't installed on the server right now.")
+    if out["compile_error"]:
+        return [], out["compile_error"]
+    results = [
+        CaseResult(case_id=tc.id, actual_output=r["output"][:20000], error=r["error"], timed_out=r["timed_out"])
+        for tc, r in zip(ordered, out["results"])
+    ]
+    return results, None
+
+
+def _grade_cases(cases: List[CodingTestCase], client_results: List[CaseResult], compile_error: Optional[str] = None) -> dict:
     """Compares the browser-reported actual_output for each case against
     this server's own expected_output. Any case the browser didn't
     report a result for (e.g. it crashed before finishing all of them)
@@ -157,12 +180,14 @@ def _grade_cases(cases: List[CodingTestCase], client_results: List[CaseResult]) 
     for tc in sorted_cases:
         r = by_id.get(tc.id)
         error = r.error if r else "No result received for this test case."
+        if compile_error:
+            error = "Compilation failed -- see the compiler output above."
         timed_out = bool(r and r.timed_out)
         if timed_out:
             error = "Time limit exceeded -- your program took too long (possible infinite loop)."
 
         actual = (r.actual_output if r else "") or ""
-        passed = (not timed_out) and (not (r and r.error)) and (
+        passed = (not compile_error) and (not timed_out) and (not (r and r.error)) and (
             normalize_output(actual) == normalize_output(tc.expected_output)
         )
         if passed:
@@ -181,7 +206,7 @@ def _grade_cases(cases: List[CodingTestCase], client_results: List[CaseResult]) 
         "results": results,
         "passed_count": passed_count,
         "total_count": len(sorted_cases),
-        "compile_error": None,  # no separate compile step client-side anymore
+        "compile_error": compile_error,  # only set for server-side languages
     }
 
 
@@ -197,6 +222,7 @@ def list_languages(current_user: User = Depends(get_current_user)):
                 "label": l["label"],
                 "monaco_language": l["monaco_language"],
                 "available": l["available"],
+                "server_side": l.get("server_side", False),
             }
             for l in LANGUAGES
         ]
@@ -270,6 +296,12 @@ def run_code(
     if not sample_cases:
         raise HTTPException(status_code=400, detail="This question has no sample test cases to run against")
 
+    if payload.language in executor.SERVER_LANGUAGES:
+        if not payload.source_code or not payload.source_code.strip():
+            raise HTTPException(status_code=400, detail="Write some code first.")
+        results, compile_error = _server_side_results(payload.language, payload.source_code, sample_cases)
+        return _grade_cases(sample_cases, results, compile_error)
+
     return _grade_cases(sample_cases, payload.results)
 
 
@@ -305,7 +337,11 @@ def submit_code(
         if question_id not in json.loads(attempt.question_ids):
             raise HTTPException(status_code=400, detail="This question isn't part of that coding round")
 
-    outcome = _grade_cases(all_cases, payload.results)
+    if payload.language in executor.SERVER_LANGUAGES:
+        results, compile_error = _server_side_results(payload.language, payload.source_code, all_cases)
+        outcome = _grade_cases(all_cases, results, compile_error)
+    else:
+        outcome = _grade_cases(all_cases, payload.results)
 
     submission = CodingSubmission(
         attempt_id=payload.attempt_id,
@@ -376,7 +412,7 @@ def start_coding_round(
         "attempt_id": attempt.id,
         "total_questions": len(chosen),
         "languages": [
-            {"id": l["id"], "label": l["label"], "monaco_language": l["monaco_language"], "available": l["available"]}
+            {"id": l["id"], "label": l["label"], "monaco_language": l["monaco_language"], "available": l["available"], "server_side": l.get("server_side", False)}
             for l in LANGUAGES
         ],
         "questions": [_question_public(x) for x in chosen],

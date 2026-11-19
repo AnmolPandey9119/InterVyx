@@ -130,8 +130,10 @@ except ImportError:
 # actual_output the browser reports (see routes/coding.py's
 # _grade_cases).
 #
-# C, C++, and Java are listed as "coming soon" (no in-browser runtime
-# wired up yet) — see models/languages.py.
+# C, C++, and Java are compiled and run on THIS server by
+# models/executor.py (gcc/g++/JDK come from intervyx-backend/Dockerfile),
+# sandboxed with rlimits + a scrubbed env + the `nobody` user, and graded
+# directly by the server. Needs the Docker deploy, not native Python.
 # ============================================================
 MAX_SOURCE_CODE_CHARS = 20000   # sanity cap so nobody pastes a multi-MB file into the editor
 

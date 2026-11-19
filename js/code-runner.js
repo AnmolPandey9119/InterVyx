@@ -18,7 +18,8 @@
    in routes/coding.py.
 
    Exposes: window.HVCodeRunner = {
-     AVAILABLE_LANGUAGES: ['python', 'javascript'],
+     AVAILABLE_LANGUAGES: ['python', 'javascript', 'c', 'cpp', 'java'],
+     isServerSide(languageId) -> bool   // C/C++/Java: graded by the backend
      isAvailable(languageId) -> bool,
      preload(languageId) -> Promise<void>   // warm up Pyodide early
      run(languageId, sourceCode, stdin, timeoutMs) ->
@@ -27,7 +28,11 @@
    ════════════════════════════════════════════════ */
 
 (function () {
-  const AVAILABLE_LANGUAGES = ['python', 'javascript'];
+  const BROWSER_LANGUAGES = ['python', 'javascript'];
+  // C / C++ / Java are compiled and run on the backend (models/executor.py);
+  // the browser just sends the source and the server grades it.
+  const SERVER_LANGUAGES = ['c', 'cpp', 'java'];
+  const AVAILABLE_LANGUAGES = [...BROWSER_LANGUAGES, ...SERVER_LANGUAGES];
   const DEFAULT_TIMEOUT_MS = 8000; // mirrors the old CODE_RUN_TIMEOUT_SECONDS
 
   // ────────────────────────────────────────────
@@ -190,12 +195,13 @@ _hv_stderr = io.StringIO()
     if (languageId === 'javascript') {
       return runJavaScript(sourceCode, stdin, ms);
     }
-    throw new Error(`${languageId} isn't runnable in the browser yet — coming soon.`);
+    throw new Error(`${languageId} runs on the server, not in the browser.`);
   }
 
   window.HVCodeRunner = {
     AVAILABLE_LANGUAGES,
     isAvailable: (id) => AVAILABLE_LANGUAGES.includes(id),
+    isServerSide: (id) => SERVER_LANGUAGES.includes(id),
     preload: (id) => (id === 'python' ? getPyodide() : Promise.resolve()),
     run,
   };

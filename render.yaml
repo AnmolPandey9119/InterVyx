@@ -1,11 +1,10 @@
 services:
   - type: web
     name: intervyx-backend
-    runtime: python
+    runtime: docker            # Docker (not native Python) so gcc/g++/JDK are installed
     rootDir: intervyx-backend
+    dockerfilePath: ./Dockerfile
     plan: free
-    buildCommand: pip install -r requirements.txt
-    startCommand: python seed_questions.py && uvicorn main:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /api/health
     envVars:
       - key: SECRET_KEY
@@ -18,5 +17,5 @@ services:
         sync: false
       - key: DEBUG
         value: "False"
-      - key: PYTHON_VERSION
-        value: "3.11.9"
+      - key: CODE_EXEC_MAX_CONCURRENT
+        value: "2"
