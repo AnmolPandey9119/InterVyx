@@ -18,7 +18,7 @@
    cache after a deploy (old caches are swept in "activate" below).
    ════════════════════════════════════════════════ */
 
-   const CACHE_NAME = 'intervyx-shell-v1';
+   const CACHE_NAME = 'intervyx-shell-v2';
 
    const PRECACHE_URLS = [
      '/', '/css/main.css',

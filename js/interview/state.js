@@ -30,6 +30,7 @@ let recognition = null;
 let isListening = false;
 let recognitionRunning = false;
 let speechBuffer = '';
+let pendingInterimText = ''; // last not-yet-final words; committed on recognition end so nothing is lost
 let questionStartTime = null;
 let responseTimes = [];
 

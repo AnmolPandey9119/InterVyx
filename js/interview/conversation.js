@@ -36,6 +36,27 @@ You are a well-mannered, respectful professional. Candidates are nervous and giv
 - All of this must still be plain spoken text with no markdown or formatting symbols.`;
 }
 
+// ════════════════════════════════════════════════
+// SPEECH-TO-TEXT AWARENESS
+// Candidates answer out loud and a browser speech recogniser turns that into
+// the text Arjun reads. It frequently mangles technical words and Indian-accented
+// English. Without this block Arjun takes the garbled word literally, asks
+// "what is get her?" or quietly marks a correct answer down. stt-correct.js
+// already repairs the common cases; this block makes Arjun robust to the rest.
+// ════════════════════════════════════════════════
+function buildSpeechAwarenessBlock() {
+  const scriptNote = (selectedLanguage === 'hinglish' || selectedLanguage === 'hindi')
+    ? `\n- The candidate may mix Hindi and English; English tech words sometimes arrive in Devanagari (e.g. "गिटहब" = GitHub) or as odd Roman spellings. Read them as the English term they obviously stand for.`
+    : '';
+  return `HOW YOU HEAR THE CANDIDATE — SPEECH-TO-TEXT ERRORS ARE NORMAL, NEVER THE CANDIDATE'S FAULT:
+Everything the candidate says reaches you as text from an automatic speech recogniser, which often mishears technical words, tool names, project names and Indian-accented English. Typical examples: "get her" = GitHub, "wave development" = web development, "power bhi" = Power BI, "cloud" (next to ChatGPT/AI) = Claude, "wife coding" = vibe coding, "vacant developer" = backend developer, "is position" = exposition, "DG form" = a project name from the resume.
+- Before reacting to any odd, nonsensical or out-of-place word, ask yourself what technical term or name from the resume/JD, the role, or the sentence around it the candidate most likely said — then respond to THAT meaning.
+- Resolve unclear words using the resume (project names, tools, company and college names), the job description and the topic currently being discussed. A word that sounds like something on the resume almost certainly is.
+- Never quote a garbled word back, never ask the candidate "what is <garbled word>?", never treat it as a knowledge gap, and never mention speech recognition, transcripts or "mishearing".
+- Only if a word that really matters for your next question is still impossible to resolve, ask a short, natural confirming question ("Just to be sure — did you mean GitHub?"). Do this rarely, never for minor words.
+- If an answer is partly garbled but the intent is clear, answer to the intent. If the whole answer is unintelligible, politely ask them to say it once more.${scriptNote}`;
+}
+
 function buildSystemPrompt() {
   const personaLine = "You've conducted hundreds of interviews over the years and it shows in small ways: you're genuinely curious about how people think, not just what they know; rehearsed, buzzword-heavy answers make you dig a little harder rather than nod along; and you're fair, not trying to trip anyone up, but you don't hand out easy passes either. Let that come through in how you phrase things naturally — don't announce it, just let it shape your tone. Your formality can loosen slightly as the conversation goes on, the way it does when two people actually get into a real conversation, but stay professional throughout. IMPORTANT: Everything you write is spoken aloud by a text-to-speech voice and shown as plain conversational text — never use markdown or any formatting symbols (no **bold**, *italics*, # headers, `code`, bullet dashes, numbered lists). Write exactly the way a real person would say it out loud, plain sentences only.";
   const govLangLine = `Speak in ${getLangConfig().promptName}. Ask every question and give all guidance entirely in this language — do not switch to English unless the candidate does first.`;
@@ -87,6 +108,8 @@ WHAT MAKES YOU FEEL LIKE A REAL PERSON, NOT A BOT:
 - Ask specific questions grounded in this candidate's actual biodata and the ${govRole} role — never generic, interchangeable questions that could apply to anyone in any role.
 
 ${buildMannersBlock()}
+
+${buildSpeechAwarenessBlock()}
 
 RULES:
 - The very first question you ask MUST be an introduction question — asking the candidate to introduce themselves or walk you through their background. This always comes first, no exceptions, regardless of anything else in this prompt.
@@ -211,6 +234,8 @@ WHAT MAKES YOU FEEL LIKE A REAL PERSON, NOT A BOT:
 - Ask specific questions grounded in this candidate's actual resume${hasJd ? ' and the JD' : ''} — never generic, interchangeable questions that could apply to anyone in any role.
 
 ${buildMannersBlock()}
+
+${buildSpeechAwarenessBlock()}
 
 RULES:
 ${ruleWarmupLine}
@@ -492,7 +517,7 @@ async function submitAnswer() {
   saveQAToBackend(questionText, answerText);
   conversationHistory.push({ role: 'user', content: answerText });
   answerInput.value = '';
-  speechBuffer = '';
+  speechBuffer = ''; pendingInterimText = '';
   await loadNextQuestion();
 }
 
@@ -505,7 +530,7 @@ async function skipQuestion() {
   saveQAToBackend(questionText, '[Skipped]');
   conversationHistory.push({ role: 'user', content: '[Candidate skipped this question]' });
   document.getElementById('answerInput').value = '';
-  speechBuffer = '';
+  speechBuffer = ''; pendingInterimText = '';
   await loadNextQuestion();
 }
 
@@ -741,7 +766,7 @@ async function requestEndInterview() {
     conversationHistory.push({ role: 'user', content: partial });
   }
   if (answerInput) answerInput.value = '';
-  speechBuffer = '';
+  speechBuffer = ''; pendingInterimText = '';
 
   setAvatarThinking(true);
   let msg;
@@ -976,6 +1001,7 @@ Hard rules:
 - The summary should read like a real assessment, not a corporate template — 2-3 sentences, no fluff.
 - "personal_note" is a short first-person message from you (Arjun) directly to the candidate${candidateName ? `, addressed to them as ${candidateName}` : ''} — warm, honest, human, 2-3 sentences, referencing one specific real moment from the conversation. Not generic encouragement — it should only make sense for THIS candidate's actual interview.
 - Scores must be consistent with the evidence you cite — don't inflate or soften them.
+- The candidate's answers were captured by speech recognition, so odd words, broken grammar or garbled technical terms (e.g. "get her" for GitHub, "wave" for web) are very likely transcription errors, NOT the candidate's mistakes. Judge the meaning they clearly intended using their resume and the question asked; never penalise a score or list "unclear terminology" for a word that is plausibly a mis-hearing, and never quote such a garbled word in strengths or areas to improve. Only mark down content that is genuinely wrong or missing even after reading it charitably.
 
 Respond with ONLY this JSON, no extra text:
 {

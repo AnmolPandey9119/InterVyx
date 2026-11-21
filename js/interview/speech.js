@@ -98,16 +98,50 @@ function speakAsInterviewer(text, onDoneCallback) {
 // especially for quieter or slightly unclear speech. Scan all offered
 // alternatives and use whichever one the engine itself scored highest.
 function pickBestAlternative(result) {
+  // Chrome returns up to maxAlternatives guesses per result. The engine's own
+  // #1 pick is tuned for everyday English, so for tech talk ("GitHub",
+  // "Power BI", the candidate's project names) a lower-ranked guess is often
+  // the right one. Score every alternative by the engine's confidence PLUS how
+  // well it fits this candidate's vocabulary (resume/JD + tech lexicon), and
+  // keep the best. With no vocabulary signal this reduces to the old behaviour.
   let best = result[0];
-  for (let j = 1; j < result.length; j++) {
+  let bestScore = -Infinity;
+  for (let j = 0; j < result.length; j++) {
     const alt = result[j];
-    // confidence is 0 when the browser doesn't report it — in that case
-    // stick with alternative[0] rather than treating 0 as "worse than 0".
-    if (typeof alt.confidence === 'number' && alt.confidence > (best.confidence || 0)) {
-      best = alt;
-    }
+    const conf = typeof alt.confidence === 'number' ? alt.confidence : 0;
+    let fit = 0;
+    if (window.SttFix) { try { fit = SttFix.scoreAlternative(alt.transcript); } catch (e) {} }
+    // rank bonus keeps the engine's own order as the tie-breaker
+    const score = conf + Math.min(fit, 4) * 0.12 - j * 0.01;
+    if (score > bestScore) { bestScore = score; best = alt; }
   }
   return best.transcript;
+}
+
+// Fix mis-heard technical words / names (see stt-correct.js). Never throws —
+// if the engine is missing or errors, the raw transcript is used untouched.
+function fixTranscript(text) {
+  if (!text || !window.SttFix) return text;
+  try { return SttFix.correct(text); } catch (e) { return text; }
+}
+
+// Teach the correction engine this candidate's own vocabulary (resume, JD,
+// target role) so project/company/tool names are snapped to the right spelling.
+function primeSpeechVocabulary() {
+  if (!window.SttFix) return;
+  try {
+    const texts = [];
+    if (typeof resumeText === 'string') texts.push(resumeText);
+    if (typeof biodataText === 'string') texts.push(biodataText);
+    if (typeof jdText === 'string') texts.push(jdText);
+    try {
+      const role = (typeof getPrivateJobRole === 'function') ? getPrivateJobRole() : '';
+      const dom = (typeof getPrivateJobDomain === 'function') ? getPrivateJobDomain() : '';
+      if (role) texts.push(String(role));
+      if (dom) texts.push(String(dom));
+    } catch (e) {}
+    SttFix.configure({ texts, lang: (typeof selectedLanguage === 'string') ? selectedLanguage : 'english' });
+  } catch (e) { console.log('STT vocabulary priming skipped:', e && e.message); }
 }
 
 // iPadOS 13+ reports itself as "Macintosh" in the user agent (desktop-class
@@ -140,7 +174,8 @@ function setupSpeechRecognition() {
   recognition.continuous = !isIOSDevice();
   recognition.interimResults = true;
   recognition.lang = getLangConfig().speechLang;
-  recognition.maxAlternatives = 3; // let us pick the best-scoring guess, not just the engine's first pick
+  recognition.maxAlternatives = 5; // let us pick the guess that best fits this candidate's vocabulary, not just the engine's first pick
+  primeSpeechVocabulary();
 
   recognition.onresult = (event) => {
     noteSpeechActivity(); // any result — interim or final — counts as "still talking"
@@ -150,21 +185,25 @@ function setupSpeechRecognition() {
       const result = event.results[i];
       const t = pickBestAlternative(result);
       if (result.isFinal) {
-        const clean = t.trim();
+        const clean = fixTranscript(t.trim());
         // Android Chrome sometimes re-delivers the same final chunk (or one
         // that is already the tail of what we have) — skip it, otherwise the
         // answer gets doubled words like "I worked on I worked on".
         const tail = speechBuffer.trim().slice(-Math.max(clean.length, 1));
         if (!clean || (clean.length >= 6 && speechBuffer && tail.toLowerCase() === clean.toLowerCase())) continue;
-        speechBuffer += clean + ' ';
+        // Re-run the fixer over the whole buffer: a term can be split across
+        // two chunks ("…pushed it to get" | "her…").
+        speechBuffer = fixTranscript((speechBuffer + clean).trim()) + ' ';
       } else {
         interimText += t;
       }
     }
+    pendingInterimText = interimText;
+    const shownInterim = fixTranscript(interimText);
     const textarea = document.getElementById('answerInput');
-    if (textarea) textarea.value = speechBuffer + interimText;
+    if (textarea) textarea.value = speechBuffer + shownInterim;
     const status = document.getElementById('speechStatus');
-    if (status && interimText) status.textContent = `🎙️ Hearing: "${interimText}"`;
+    if (status && shownInterim) status.textContent = `🎙️ Hearing: "${shownInterim}"`;
   };
 
   recognition.onerror = (event) => {
@@ -222,6 +261,19 @@ function setupSpeechRecognition() {
 
   recognition.onend = () => {
     recognitionRunning = false;
+    // A session can end (browser rotation, iOS short sessions, network blip)
+    // while the last few words are still only "interim". Those words used to
+    // be silently lost — commit them to the answer instead.
+    if (isListening && !interviewEnded && pendingInterimText && pendingInterimText.trim()) {
+      const pending = fixTranscript(pendingInterimText.trim());
+      const tailNow = speechBuffer.trim().slice(-Math.max(pending.length, 1)).toLowerCase();
+      if (pending.length < 6 || tailNow !== pending.toLowerCase()) {
+        speechBuffer = fixTranscript((speechBuffer + pending).trim()) + ' ';
+        const ta = document.getElementById('answerInput');
+        if (ta) ta.value = speechBuffer;
+      }
+    }
+    pendingInterimText = '';
     // Restart immediately (no artificial delay) so a self-restart by the
     // browser (continuous sessions time out on their own) doesn't create a
     // silent gap while the candidate is still mid-sentence.
@@ -425,7 +477,7 @@ async function handleSilenceTimeout() {
     saveQAToBackend(questionText, partialAnswer);
     conversationHistory.push({ role: 'user', content: partialAnswer });
     answerInput.value = '';
-    speechBuffer = '';
+    speechBuffer = ''; pendingInterimText = '';
     await loadNextQuestion();
     return;
   }
@@ -433,7 +485,7 @@ async function handleSilenceTimeout() {
   saveQAToBackend(questionText, '[No response within 30 seconds]');
   conversationHistory.push({ role: 'user', content: '[The candidate did not respond within 30 seconds — treat this as if they did not know the answer and move on]' });
   answerInput.value = '';
-  speechBuffer = '';
+  speechBuffer = ''; pendingInterimText = '';
 
   const nudges = selectedLanguage === 'hinglish'
     ? [
@@ -464,7 +516,7 @@ function autoStartListening() {
   recognitionRunning = false;
   try { if (recognition) recognition.abort(); } catch(e) {}
 
-  speechBuffer = '';
+  speechBuffer = ''; pendingInterimText = '';
   const textarea = document.getElementById('answerInput');
   if (textarea) textarea.value = '';
 
