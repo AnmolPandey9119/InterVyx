@@ -200,6 +200,27 @@ async function startCheckout(plan, btnEl) {
         email: currentUser?.email || ''
       },
       theme: { color: '#1B6FC9' },
+      // Show UPI first (most Indian users pay via UPI), then cards/netbanking/wallets.
+      config: {
+        display: {
+          blocks: {
+            upi: {
+              name: 'Pay via UPI',
+              instruments: [{ method: 'upi' }]
+            },
+            other: {
+              name: 'Cards, Netbanking & Wallets',
+              instruments: [
+                { method: 'card' },
+                { method: 'netbanking' },
+                { method: 'wallet' }
+              ]
+            }
+          },
+          sequence: ['block.upi', 'block.other'],
+          preferences: { show_default_blocks: false }
+        }
+      },
       handler: async function (response) {
         // 3. Payment succeeded on Razorpay's side — verify it on OUR backend
         // before treating the subscription as active.
