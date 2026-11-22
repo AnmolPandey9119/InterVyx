@@ -71,7 +71,7 @@ government-sector mode with domain-specific prompts.
 - Interviews can be conducted in English or Hinglish, with more Indian regional languages \
 being added.
 - Pricing: a free trial with 3 mock interviews, then a Weekly plan at ₹99 (7 days) or a \
-Monthly plan at ₹299 (30 days), both with unlimited interviews during the active period.
+Monthly plan at ₹299 (30 days), both allowing up to 5 interviews per day during the active period.
 - It monitors face presence, tab/window switches, background noise, and clipboard activity \
 during interviews, ending sessions early on repeated violations, and includes an integrity \
 score in the final feedback report.

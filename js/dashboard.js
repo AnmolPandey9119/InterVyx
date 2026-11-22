@@ -25,7 +25,7 @@ if (new URLSearchParams(window.location.search).get('openPayment') === '1') {
 // never wrongly block a click before the data has arrived.
 let remainingFreeInterviews = null;
 
-// Same idea, but for paid users' 6/day cap — null means "not a paid
+// Same idea, but for paid users' 5/day cap — null means "not a paid
 // user" or "not loaded yet", either way we don't block on it.
 let remainingTodayInterviews = null;
 
@@ -67,11 +67,11 @@ function showLimitModal(kind) {
   if (kind === 'expired') {
     icon.textContent = '⏳';
     title.textContent = 'Your plan has expired';
-    sub.textContent = 'Your subscription has ended. Please renew a plan to continue taking unlimited interviews.';
+    sub.textContent = 'Your subscription has ended. Please renew a plan to continue taking interviews.';
   } else if (kind === 'daily') {
     icon.textContent = '⏰';
     title.textContent = "Today's limit reached";
-    sub.textContent = "You've used all 6 interviews for today. Come back after midnight IST for more.";
+    sub.textContent = "You've used all 5 interviews for today. Come back after midnight IST for more.";
   } else {
     icon.textContent = '🔒';
     title.textContent = 'Free interviews used up';

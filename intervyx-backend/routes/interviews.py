@@ -99,7 +99,7 @@ async def create_interview(
             )
     else:
         # Paid plans are unlimited over the life of the subscription, but
-        # capped at 6/day — both as a fair-use practice limit and so a paid
+        # capped at 5/day — both as a fair-use practice limit and so a paid
         # account can't be used to spin up unbounded interviews (each one
         # allows up to MAX_CHAT_CALLS_PER_INTERVIEW /api/chat calls).
         #
@@ -118,12 +118,12 @@ async def create_interview(
             Interview.started_at >= today_start_utc
         ).count()
 
-        if used_today >= 6:
+        if used_today >= 5:
             raise HTTPException(
                 status_code=402,
                 detail={
                     "error_code": "daily_limit_exceeded",
-                    "message": "You've reached today's limit of 6 interviews. Please try again after midnight IST.",
+                    "message": "You've reached today's limit of 5 interviews. Please try again after midnight IST.",
                 }
             )
 
@@ -370,7 +370,7 @@ async def get_dashboard_stats(
             1 for i in countable
             if i.started_at and i.started_at >= today_start_utc
         )
-        interviews_remaining_today = max(0, 6 - used_today)
+        interviews_remaining_today = max(0, 5 - used_today)
 
     return {
         "user": {

@@ -31,16 +31,40 @@ Intervyx fixes that: an AI interviewer that reads your resume (and the actual jo
 - Full interview history and progress tracking on your dashboard
 - Download your interview recording anytime — it's never stored on our servers
 
+**Beyond Interviews**
+- **Aptitude tests** — topic-wise MCQ practice with instant grading and explanations
+- **Coding round** — solve problems in an in-browser editor (Python and JavaScript run locally in your browser; C/C++/Java coming soon)
+- **Question bank** — browse aptitude, coding and interview questions by topic and difficulty
+- **Analytics & leaderboard** — score trends, skill breakdown, streaks, and a weekly/monthly leaderboard (shows first name + last initial only)
+
 **Practice-Grade Integrity Checks**
-- Camera and face-presence monitoring, tab-switch detection, and background-audio checks
+- Camera and face-presence monitoring (runs locally in your browser), tab-switch/fullscreen detection, and background-audio checks
 - A full integrity report after every session, so you know exactly how you'd fare under exam-like conditions
 
 **Simple, Fair Pricing**
 - Free trial — 3 interviews, no card required
 - Weekly plan — ₹99 / 7 days
 - Monthly plan — ₹299 / 30 days
-- Paid plans: unlimited interviews for the life of the pass, capped at 6/day (fair-use limit)
+- Paid plans: up to 5 interviews per day for the life of the pass (fair-use limit, resets at midnight IST)
 - Secure payments via Razorpay
+
+## Tech Stack
+
+- **Frontend:** static HTML/CSS/vanilla JS, deployed on Vercel (`build.js` injects `BACKEND_URL` and the private admin path at build time)
+- **Backend:** FastAPI (Python) in Docker on Render — `intervyx-backend/`
+- **Database:** PostgreSQL (Neon) in production, SQLite locally
+- **AI:** Groq (live interview turns) with Google Gemini as fallback and primary for feedback reports
+- **Browser tech:** Web Speech API (speech-to-text / text-to-speech), MediaPipe face detection, CodeMirror, Chart.js
+- **Payments:** Razorpay (one-time passes) · **Email/OTP:** Brevo
+
+## Privacy & Data
+
+Resume/biodata, job descriptions and interview answers are sent to third-party AI providers (Groq, Google Gemini) and may be used to train and improve AI models, including under Google's free-tier Gemini API terms. Camera and microphone data is processed live in your browser and is never uploaded; session recordings stay on your device. See the full [Privacy Policy](https://intervyx.vercel.app/privacy).
+
+## Local Setup
+
+1. **Backend:** `cd intervyx-backend`, copy `.env.example` to `.env` and fill in keys (Groq, Gemini, Razorpay, Brevo, `SECRET_KEY`, admin credentials), then `pip install -r requirements.txt && python seed_questions.py && uvicorn main:app --reload`
+2. **Frontend:** copy `js/config.template.js` to `js/config.js`, replace `__BACKEND_URL__` with your backend URL (e.g. `http://localhost:8000`), and serve the folder with any static server.
 
 ## Team
 
