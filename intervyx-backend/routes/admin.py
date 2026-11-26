@@ -299,11 +299,29 @@ async def update_user(
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
 
-    if payload.email is not None and payload.email != user.email:
-        clash = db.query(User).filter(User.email == payload.email, User.id != user_id).first()
-        if clash:
-            raise HTTPException(status_code=400, detail="Another account already uses that email")
-        user.email = payload.email
+    if payload.email is not None:
+        new_email = canonicalize_email(payload.email)
+        if new_email != user.email:
+            clash = db.query(User).filter(User.email == new_email, User.id != user_id).first()
+            if clash:
+                raise HTTPException(status_code=400, detail="Another account already uses that email")
+            # The new email must not be reserved in some college's whitelist
+            # (except by this very student's own entry).
+            reserved = db.query(OrganizationEmail).filter(
+                OrganizationEmail.email == new_email,
+                (OrganizationEmail.user_id.is_(None)) | (OrganizationEmail.user_id != user.id),
+            ).first()
+            if reserved:
+                raise HTTPException(
+                    status_code=400,
+                    detail="That email is saved in a college's allowed-emails list. Remove it there first.",
+                )
+            # Keep the college whitelist row in sync, otherwise the old email
+            # stays locked and the student's row points at a stale address.
+            db.query(OrganizationEmail).filter(OrganizationEmail.user_id == user.id).update(
+                {"email": new_email}, synchronize_session=False
+            )
+            user.email = new_email
 
     if payload.name is not None:
         user.name = payload.name

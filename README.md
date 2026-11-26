@@ -21,6 +21,7 @@ Intervyx fixes that: an AI interviewer that reads your resume (and the actual jo
 - Reads your actual resume and asks questions specific to *your* background — no generic question banks
 - **Job Description mode** — paste or upload the JD for a role you're targeting, and Arjun tailors the entire interview to it, probing exactly the skills and gaps that role cares about
 - Adaptive difficulty with real cross-questioning when your answers are vague
+- **Choose your round** — Technical, HR or Mixed — and optionally name a **target company** so questions follow that company's interview style
 - **Government Sector track** for exam-style interviews (UPSC/SSC/IBPS and more)
 - Speak or listen in **English, Hindi, or Hinglish** today — Bengali, Tamil, Telugu, Marathi, Gujarati, Kannada, Malayalam, Punjabi, Odia, and Urdu are built in and rolling out soon
 - **24/7 AI help widget** on every page — ask about pricing, how Arjun works, or general platform questions and get an instant answer
@@ -37,13 +38,15 @@ Intervyx fixes that: an AI interviewer that reads your resume (and the actual jo
 - Organization signup works **only with the email your college shared** with Intervyx; the admin saves those emails under the college in the admin portal. Any other email is rejected on the College tab
 - First time: the student verifies the college email with an OTP, sets their own password, and is **automatically placed under their college** — they show up inside that organization in the admin portal, no manual assignment needed
 - Each college has a **max-students limit**. Once it is full, further students cannot register — their request is parked in the admin portal's *Requests* tab and they can register only after the admin approves it (or raises the limit)
+- In the admin portal each college shows a **batch track-record table** (interviews used/completed, average and best score, integrity flags, last activity) that can be exported as CSV; a college-side admin login is planned for later
 - Students' interviews are covered by the college's plan (interviews per student + validity); their email is managed by the college and cannot be changed from the profile page
 
 **Beyond Interviews**
 - **Aptitude tests** — topic-wise MCQ practice with instant grading and explanations
-- **Coding round** — solve problems in an in-browser editor (Python and JavaScript run locally in your browser; C/C++/Java coming soon)
+- **Coding round** — solve problems in an in-browser editor (Python and JavaScript run locally in your browser; C, C++ and Java are compiled and graded on the server)
 - **Question bank** — browse aptitude, coding and interview questions by topic and difficulty
-- **Analytics & leaderboard** — score trends, skill breakdown, streaks, and a weekly/monthly leaderboard (shows first name + last initial only)
+- **Analytics, badges & leaderboard** — score trends, skill radar, streaks, achievement badges, and an all-time/monthly/weekly leaderboard ranked by your Intervyx Score (blend of interview, aptitude and coding; shows first name + last initial only)
+- **My Reports** — every interview, aptitude attempt and coding round saved with transcripts and question-by-question review
 
 **Practice-Grade Integrity Checks**
 - Camera and face-presence monitoring (runs locally in your browser), tab-switch/fullscreen detection, and background-audio checks
