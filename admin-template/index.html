@@ -196,6 +196,7 @@
     <div class="tab active" data-view="overview">Overview</div>
     <div class="tab" data-view="users">Users</div>
     <div class="tab" data-view="organizations">Organizations</div>
+    <div class="tab" data-view="requests">Requests <span class="pill pill-orange" id="reqBadge" style="display:none;margin-left:0.35rem;padding:0.05rem 0.5rem;">0</span></div>
     <div class="tab" data-view="interviews">Interviews</div>
   </div>
 
@@ -243,6 +244,21 @@
         </table>
       </div>
       <div class="empty-state" id="orgsEmpty" style="display:none;">No organizations yet. Create one to start an organizational plan.</div>
+    </div>
+
+    <!-- REGISTRATION REQUESTS (students blocked because their college is full) -->
+    <div class="view" id="view-requests">
+      <div class="toolbar">
+        <div class="muted">Students whose college has reached its max-students limit. They cannot register until you approve them here (or raise the college's limit).</div>
+        <button class="btn refresh-btn" id="refreshRequests">Refresh</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Student email</th><th>College</th><th>Seats used</th><th>Requested</th><th>Actions</th></tr></thead>
+          <tbody id="requestsTbody"></tbody>
+        </table>
+      </div>
+      <div class="empty-state" id="requestsEmpty" style="display:none;">No pending requests.</div>
     </div>
 
     <!-- INTERVIEWS -->
@@ -293,7 +309,23 @@
       <div class="checkbox-row"><input type="checkbox" id="orgResetQuota"><label>Start a fresh term today (every student's used-count restarts)</label></div>
       <div class="muted" id="orgValidityLine" style="margin-bottom:0.5rem;"></div>
 
-      <div class="sub-label" style="margin:1.25rem 0 0.5rem;">Add students</div>
+      <div class="sub-label" style="margin:1.25rem 0 0.5rem;">College student emails (allowed to register)</div>
+      <div class="field-hint" style="margin-bottom:0.5rem;">Paste the emails your college shared. Only these emails can register from the "College / Organization" tab; each student verifies the email by OTP and sets their own password the first time.</div>
+      <div class="field" style="margin-bottom:0.6rem;">
+        <textarea id="orgAllowedEmails" placeholder="One email per line or comma separated. Up to 2000 at a time."></textarea>
+      </div>
+      <button class="btn icon-btn" id="orgAllowedBtn" style="margin-bottom:0.75rem;">Save emails</button>
+      <div id="orgAllowedResult" class="muted" style="margin-bottom:1rem;"></div>
+      <div class="sub-label" style="margin:0.5rem 0 0.5rem;" id="orgAllowedLabel">Allowed emails</div>
+      <div class="table-wrap" style="margin-bottom:1rem;">
+        <table style="min-width:560px;">
+          <thead><tr><th>Email</th><th>Status</th><th></th></tr></thead>
+          <tbody id="orgAllowedTbody"></tbody>
+        </table>
+      </div>
+      <div class="empty-state" id="orgAllowedEmpty" style="display:none;padding:1.25rem;">No emails saved yet.</div>
+
+      <div class="sub-label" style="margin:1.25rem 0 0.5rem;">Add existing users (already have an account)</div>
       <div class="field" style="margin-bottom:0.6rem;">
         <textarea id="orgAddEmails" placeholder="Paste student emails — one per line or comma separated. Students must already have an Intervyx account."></textarea>
       </div>
@@ -472,6 +504,7 @@ function togglePasswordVisibility(inputId, toggleEl) {
       document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
       tab.classList.add('active');
       $('view-' + tab.dataset.view).classList.add('active');
+      if (tab.dataset.view === 'requests') loadRequests();
     });
   });
 
@@ -479,6 +512,7 @@ function togglePasswordVisibility(inputId, toggleEl) {
   async function loadOverview(){
     try {
       const s = await api('/admin/stats');
+      setReqBadge(s.pending_registration_requests || 0);
       $('statGrid').innerHTML = `
         <div class="stat-card"><div class="stat-num">${s.total_visitors}</div><div class="stat-label">Total Visitors</div></div>
         <div class="stat-card"><div class="stat-num">${s.total_users}</div><div class="stat-label">Total Users</div></div>
@@ -487,6 +521,7 @@ function togglePasswordVisibility(inputId, toggleEl) {
         <div class="stat-card"><div class="stat-num">${s.total_organizations}</div><div class="stat-label">🏢 Organizations</div></div>
         <div class="stat-card"><div class="stat-num">${s.organization_students}</div><div class="stat-label">Organization Students</div></div>
         <div class="stat-card"><div class="stat-num">${s.individual_users}</div><div class="stat-label">Individual Users</div></div>
+        <div class="stat-card"><div class="stat-num">${s.pending_registration_requests || 0}</div><div class="stat-label">⏳ Pending Approvals</div></div>
         <div class="stat-card"><div class="stat-num">${s.total_interviews}</div><div class="stat-label">Total Interviews</div></div>
         <div class="stat-card"><div class="stat-num">${s.completed_interviews}</div><div class="stat-label">Completed Interviews</div></div>
         <div class="stat-card"><div class="stat-num">${s.private_interviews}</div><div class="stat-label">Private Sector</div></div>
@@ -704,7 +739,7 @@ function togglePasswordVisibility(inputId, toggleEl) {
     $('orgsTbody').innerHTML = list.map(o => `
       <tr>
         <td><strong>${escapeHtml(o.name)}</strong></td>
-        <td>${o.student_count}${o.max_students ? ' / ' + o.max_students : ''}</td>
+        <td>${o.student_count}${o.max_students ? ' / ' + o.max_students : ''}${o.pending_requests ? ` <span class="pill pill-orange">${o.pending_requests} pending</span>` : ''}</td>
         <td>${o.interviews_per_student}</td>
         <td>${orgStatusPill(o)}</td>
         <td>${fmtDate(o.active_until)}</td>
@@ -733,12 +768,13 @@ function togglePasswordVisibility(inputId, toggleEl) {
   $('refreshOrgs').addEventListener('click', loadOrgs);
 
   function resetOrgForm(){
-    ['orgName','orgContactName','orgContactEmail','orgNotes','orgMaxStudents','orgAddEmails','orgExtendDays'].forEach(id => $(id).value = '');
+    ['orgName','orgContactName','orgContactEmail','orgNotes','orgMaxStudents','orgAddEmails','orgAllowedEmails','orgExtendDays'].forEach(id => $(id).value = '');
     $('orgPerStudent').value = 60;
     $('orgValidDays').value = 30;
     $('orgEnabled').checked = true;
     $('orgResetQuota').checked = false;
     $('orgAddResult').textContent = '';
+    $('orgAllowedResult').textContent = '';
   }
 
   $('newOrgBtn').addEventListener('click', () => {
@@ -774,6 +810,7 @@ function togglePasswordVisibility(inputId, toggleEl) {
       $('orgValidityLine').textContent =
         `Term started ${fmtDate(o.starts_at)} · valid till ${fmtDate(o.active_until)} · status: ${o.status}`;
       renderOrgStudents(o);
+      renderOrgAllowed(o.allowed_emails || []);
       $('orgModal').classList.add('show');
     } catch (ex) { showToast(ex.message, true); }
   }
@@ -867,6 +904,113 @@ function togglePasswordVisibility(inputId, toggleEl) {
       loadOrgs(); loadUsers(); loadOverview();
     } catch (ex) { showToast(ex.message, true); }
   });
+
+  // ---------- ALLOWED EMAILS + REGISTRATION REQUESTS ----------
+  function setReqBadge(n){
+    const b = $('reqBadge');
+    b.textContent = n;
+    b.style.display = n > 0 ? '' : 'none';
+  }
+
+  function emailStatusPill(st){
+    if (st === 'registered')       return '<span class="pill pill-green">Registered</span>';
+    if (st === 'pending_approval') return '<span class="pill pill-orange">Waiting for approval</span>';
+    if (st === 'approved')         return '<span class="pill pill-blue">Approved — can register</span>';
+    return '<span class="pill pill-gray">Invited</span>';
+  }
+
+  function renderOrgAllowed(list){
+    const registered = list.filter(e => e.status === 'registered').length;
+    $('orgAllowedLabel').textContent = `Allowed emails (${list.length} saved · ${registered} registered)`;
+    $('orgAllowedTbody').innerHTML = list.map(e => {
+      let actions = '';
+      if (e.status === 'pending_approval') {
+        actions = `<button class="btn icon-btn" onclick="HVAdmin.approveRequest(${editingOrgId}, ${e.id})">Approve</button>
+                   <button class="btn icon-btn danger" onclick="HVAdmin.rejectRequest(${editingOrgId}, ${e.id})">Reject</button>`;
+      } else if (e.status !== 'registered') {
+        actions = `<button class="btn icon-btn danger" onclick="HVAdmin.removeOrgEmail(${e.id})">Remove</button>`;
+      }
+      return `<tr><td>${escapeHtml(e.email)}</td><td>${emailStatusPill(e.status)}</td><td class="row-actions">${actions}</td></tr>`;
+    }).join('');
+    $('orgAllowedEmpty').style.display = list.length ? 'none' : 'block';
+  }
+
+  async function refreshOpenOrg(){
+    const o = await api('/admin/organizations/' + editingOrgId);
+    renderOrgStudents(o);
+    renderOrgAllowed(o.allowed_emails || []);
+    loadOrgs(); loadOverview();
+  }
+
+  $('orgAllowedBtn').addEventListener('click', async () => {
+    const emails = $('orgAllowedEmails').value.split(/[\s,;]+/).map(e => e.trim()).filter(Boolean);
+    if (!emails.length) { showToast('Paste at least one email', true); return; }
+    try {
+      const r = await api('/admin/organizations/' + editingOrgId + '/emails', {
+        method: 'POST', body: JSON.stringify({ emails }),
+      });
+      const notes = [`Saved: ${r.added.length}`];
+      if (r.already_in_this_organization.length) notes.push(`Already saved: ${r.already_in_this_organization.length}`);
+      if (r.in_another_organization.length) notes.push(`In another college: ${r.in_another_organization.map(x => x.email).join(', ')}`);
+      if (r.already_have_account.length) notes.push(`Already have an account (use "Add existing users"): ${r.already_have_account.join(', ')}`);
+      if (r.invalid.length) notes.push(`Invalid: ${r.invalid.join(', ')}`);
+      $('orgAllowedResult').textContent = notes.join(' · ');
+      $('orgAllowedEmails').value = '';
+      showToast(`${r.added.length} email${r.added.length === 1 ? '' : 's'} saved`);
+      await refreshOpenOrg();
+    } catch (ex) { showToast(ex.message, true); }
+  });
+
+  async function removeOrgEmail(entryId){
+    if (!confirm('Remove this email? The student will no longer be able to register under this college.')) return;
+    try {
+      await api('/admin/organizations/' + editingOrgId + '/emails/' + entryId, { method: 'DELETE' });
+      showToast('Email removed');
+      await refreshOpenOrg();
+    } catch (ex) { showToast(ex.message, true); }
+  }
+
+  async function approveRequest(orgId, entryId){
+    try {
+      const r = await api('/admin/organizations/' + orgId + '/emails/' + entryId + '/approve', { method: 'POST' });
+      showToast(r.message);
+      afterRequestChange(orgId);
+    } catch (ex) { showToast(ex.message, true); }
+  }
+
+  async function rejectRequest(orgId, entryId){
+    if (!confirm('Decline this request? The student stays blocked while the college is full.')) return;
+    try {
+      await api('/admin/organizations/' + orgId + '/emails/' + entryId + '/reject', { method: 'POST' });
+      showToast('Request declined');
+      afterRequestChange(orgId);
+    } catch (ex) { showToast(ex.message, true); }
+  }
+
+  function afterRequestChange(orgId){
+    loadRequests(); loadOrgs(); loadOverview();
+    if (editingOrgId === orgId && $('orgModal').classList.contains('show')) refreshOpenOrg().catch(() => {});
+  }
+
+  async function loadRequests(){
+    try {
+      const rows = await api('/admin/registration-requests');
+      setReqBadge(rows.length);
+      $('requestsTbody').innerHTML = rows.map(r => `
+        <tr>
+          <td>${escapeHtml(r.email)}</td>
+          <td><strong>${escapeHtml(r.organization_name || '—')}</strong></td>
+          <td>${r.student_count}${r.max_students ? ' / ' + r.max_students : ''}</td>
+          <td>${fmtDate(r.requested_at)}</td>
+          <td class="row-actions">
+            <button class="btn icon-btn" onclick="HVAdmin.approveRequest(${r.organization_id}, ${r.id})">Approve</button>
+            <button class="btn icon-btn danger" onclick="HVAdmin.rejectRequest(${r.organization_id}, ${r.id})">Reject</button>
+          </td>
+        </tr>`).join('');
+      $('requestsEmpty').style.display = rows.length ? 'none' : 'block';
+    } catch (ex) { showToast(ex.message, true); }
+  }
+  $('refreshRequests').addEventListener('click', loadRequests);
 
   // ---------- INTERVIEWS ----------
   function renderInterviews(list){
@@ -1037,7 +1181,7 @@ function togglePasswordVisibility(inputId, toggleEl) {
   }
 
   // expose the handful of functions used via inline onclick=""
-  window.HVAdmin = { openOrg, removeOrgStudent, openUser, quickDeleteUser, openInterview, quickDeleteInterview, deleteQuestion, deleteFeedback };
+  window.HVAdmin = { openOrg, removeOrgStudent, removeOrgEmail, approveRequest, rejectRequest, openUser, quickDeleteUser, openInterview, quickDeleteInterview, deleteQuestion, deleteFeedback };
 
   // ---------- INIT ----------
   if (adminToken) {

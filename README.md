@@ -31,6 +31,14 @@ Intervyx fixes that: an AI interviewer that reads your resume (and the actual jo
 - Full interview history and progress tracking on your dashboard
 - Download your interview recording anytime — it's never stored on our servers
 
+**Two Account Types — Individual & College / Organization**
+- **Individual** — anyone can sign up with their own email, verify it with an OTP and pick a plan (free trial, Weekly or Monthly)
+- **College / Organization** — for students of colleges, institutes and training companies. Login and signup have separate *Individual* and *College / Organization* tabs, and an account can only log in through its own tab
+- Organization signup works **only with the email your college shared** with Intervyx; the admin saves those emails under the college in the admin portal. Any other email is rejected on the College tab
+- First time: the student verifies the college email with an OTP, sets their own password, and is **automatically placed under their college** — they show up inside that organization in the admin portal, no manual assignment needed
+- Each college has a **max-students limit**. Once it is full, further students cannot register — their request is parked in the admin portal's *Requests* tab and they can register only after the admin approves it (or raises the limit)
+- Students' interviews are covered by the college's plan (interviews per student + validity); their email is managed by the college and cannot be changed from the profile page
+
 **Beyond Interviews**
 - **Aptitude tests** — topic-wise MCQ practice with instant grading and explanations
 - **Coding round** — solve problems in an in-browser editor (Python and JavaScript run locally in your browser; C/C++/Java coming soon)
@@ -46,7 +54,7 @@ Intervyx fixes that: an AI interviewer that reads your resume (and the actual jo
 - Weekly plan — ₹149 / 7 days / 15 interviews
 - Monthly plan — ₹499 / 30 days / 60 interviews
 - A plan ends when its validity ends or its interviews run out, whichever comes first; buying again while active adds both
-- Organization plan — created and managed only from the admin portal. Admin assigns existing students to an organization (interviews per student + validity); students without an organization are individual users
+- Organization plan — created and managed only from the admin portal: the admin creates the college, sets interviews per student, validity and the max-students limit, and saves the college's student emails. Students then register themselves from the College tab; anyone without an organization is an individual user
 - Secure payments via Razorpay
 
 ## Tech Stack
@@ -56,6 +64,7 @@ Intervyx fixes that: an AI interviewer that reads your resume (and the actual jo
 - **Database:** PostgreSQL (Neon) in production, SQLite locally
 - **AI:** Groq (live interview turns) with Google Gemini as fallback and primary for feedback reports
 - **Browser tech:** Web Speech API (speech-to-text / text-to-speech), MediaPipe face detection, CodeMirror, Chart.js
+- **Admin portal:** private, hidden-URL panel (slug injected at build time) — users, interviews, organizations, college email whitelists, registration approvals, question bank
 - **Payments:** Razorpay (one-time passes) · **Email/OTP:** Brevo
 
 ## Privacy & Data
