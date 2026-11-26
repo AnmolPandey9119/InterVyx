@@ -71,6 +71,16 @@
     }
       .auth-brand-img { width: min(260px, 70vw); height: auto; display: block; margin: 0 auto 0.5rem; border-radius: 18px; mix-blend-mode: multiply; }
     :root[data-theme="dark"] .auth-brand-img { mix-blend-mode: normal; background: #FEFDF9; padding: 6px; }
+
+    /* ── Account-type tabs (Individual / College-Organization) ── */
+    .acct-tabs { display:flex; gap:0.35rem; padding:0.3rem; margin:0 0 1.25rem; background:rgba(11,42,91,0.06); border-radius:12px; }
+    .acct-tab { flex:1; border:0; background:transparent; padding:0.6rem 0.5rem; border-radius:9px; font:inherit; font-size:0.88rem; font-weight:600; color:var(--hv-text-muted); cursor:pointer; transition:all 0.2s; }
+    .acct-tab.active { background:#0B2A5B; color:#fff; box-shadow:0 2px 8px rgba(11,42,91,0.25); }
+    :root[data-theme="dark"] .acct-tabs { background:rgba(255,255,255,0.06); }
+    :root[data-theme="dark"] .acct-tab.active { background:#F28A4B; color:#0B1220; }
+    .acct-note { display:none; font-size:0.82rem; line-height:1.45; padding:0.7rem 0.85rem; margin:-0.4rem 0 1.1rem; border-radius:10px; background:rgba(242,138,75,0.1); border:1px solid rgba(242,138,75,0.3); color:var(--hv-text); }
+    body.acct-org .acct-note { display:block; }
+    body.acct-org .free-badge { display:none; }
   </style>
   <meta name="theme-color" content="#0B2A5B">
   <meta name="mobile-web-app-capable" content="yes">
@@ -94,8 +104,12 @@
                       <div class="auth-logo-sub">Practice Like It's Real. Perform Like a Pro.</div>
                     </div>
                   </div>
+              <div class="acct-tabs" role="tablist" aria-label="Account type">
+                <button type="button" class="acct-tab" data-acct="individual" role="tab" onclick="setAccountType('individual')">Individual</button>
+                <button type="button" class="acct-tab" data-acct="organization" role="tab" onclick="setAccountType('organization')">College / Organization</button>
+              </div>
               <h2 class="auth-title">Welcome back</h2>
-              <p class="auth-subtitle">Log in to continue your interview practice</p>
+              <p class="auth-subtitle" id="loginSubtitle">Log in to continue your interview practice</p>
               <div class="form-group">
                 <label class="form-label" for="loginEmail">Email<span class="required-mark">*</span></label>
                 <input type="email" id="loginEmail" class="form-input" placeholder="you@email.com">
@@ -131,9 +145,16 @@
                       <div class="auth-logo-sub">Practice Like It's Real. Perform Like a Pro.</div>
                     </div>
                   </div>
+              <div class="acct-tabs" role="tablist" aria-label="Account type">
+                <button type="button" class="acct-tab" data-acct="individual" role="tab" onclick="setAccountType('individual')">Individual</button>
+                <button type="button" class="acct-tab" data-acct="organization" role="tab" onclick="setAccountType('organization')">College / Organization</button>
+              </div>
               <div class="free-badge">🎉 First 2 interviews are completely free!</div>
               <h2 class="auth-title">Create your account</h2>
-              <p class="auth-subtitle">Start practicing for your dream job today</p>
+              <p class="auth-subtitle" id="signupSubtitle">Start practicing for your dream job today</p>
+              <div class="acct-note" id="signupOrgNote">
+                🏫 <strong>College students:</strong> register with the same email your college shared with InterVyx. Verify it with an OTP, set your password, and you'll be added to your college automatically. Emails not shared by your college can't register here.
+              </div>
 
               <div class="form-group">
                 <label class="form-label" for="signupName">Full Name<span class="required-mark">*</span></label>

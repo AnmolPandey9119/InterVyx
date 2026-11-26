@@ -7,6 +7,55 @@
 let signupEmailVerified = false;   // true once the OTP for the current signup email is confirmed
 let signupOtpSentForEmail = null;  // which email the last "Send OTP" was sent to
 
+// ────────────────────────────────────────────────
+// ACCOUNT TYPE — 'individual' (default) or 'organization' (college students)
+// Shared by the login and signup pages; remembered across visits.
+// ────────────────────────────────────────────────
+let accountType = 'individual';
+
+function setAccountType(type, { persist = true } = {}) {
+  if (type !== 'individual' && type !== 'organization') type = 'individual';
+  const changed = type !== accountType;
+  accountType = type;
+  if (persist) { try { localStorage.setItem('hv_account_type', type); } catch (e) {} }
+
+  document.body.classList.toggle('acct-org', type === 'organization');
+  document.querySelectorAll('.acct-tab').forEach(t =>
+    t.classList.toggle('active', t.dataset.acct === type));
+
+  const isOrg = type === 'organization';
+  const emailPh = isOrg ? 'your.name@college.edu' : 'you@email.com';
+  ['loginEmail', 'signupEmail'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.placeholder = emailPh;
+  });
+  const ls = document.getElementById('loginSubtitle');
+  if (ls) ls.textContent = isOrg
+    ? 'Log in with the email your college registered with InterVyx'
+    : 'Log in to continue your interview practice';
+  const ss = document.getElementById('signupSubtitle');
+  if (ss) ss.textContent = isOrg
+    ? 'Register with your college email and set your password'
+    : 'Start practicing for your dream job today';
+
+  // A verified email only counts for the tab it was verified under.
+  if (changed) resetSignupVerification();
+}
+
+function resetSignupVerification() {
+  signupEmailVerified = false;
+  signupOtpSentForEmail = null;
+  const email = document.getElementById('signupEmail');
+  if (!email) return;
+  email.readOnly = false;
+  const badge = document.getElementById('emailVerifiedBadge');
+  const btn = document.getElementById('sendOtpBtn');
+  const block = document.getElementById('signupOtpBlock');
+  if (badge) badge.style.display = 'none';
+  if (btn) { btn.style.display = 'inline-block'; btn.disabled = false; btn.textContent = 'Send OTP'; }
+  if (block) block.style.display = 'none';
+}
+
 function showPage(pageId) {
   document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
   document.getElementById(pageId).classList.add('active');
@@ -34,7 +83,7 @@ function showAuthError(elementId, message, isSuccess = false) {
     el.style.border = '';
   }
   el.classList.add('show');
-  setTimeout(() => el.classList.remove('show'), 5000);
+  setTimeout(() => el.classList.remove('show'), message.length > 90 ? 12000 : 5000);
 }
 
 async function postJSON(path, body) {
@@ -85,7 +134,7 @@ async function handleLogin() {
   }
 
   try {
-    const { ok, data } = await postJSON('/api/auth/login', { email, password });
+    const { ok, data } = await postJSON('/api/auth/login', { email, password, account_type: accountType });
 
     if (!ok) {
       showAuthError('loginError', data.detail || 'Incorrect email or password.');
@@ -132,7 +181,7 @@ async function handleSendEmailOtp(isResend = false) {
   btn.textContent = 'Sending...';
 
   try {
-    const { ok, data } = await postJSON('/api/auth/send-email-otp', { email });
+    const { ok, data } = await postJSON('/api/auth/send-email-otp', { email, account_type: accountType });
 
     if (!ok) {
       showAuthError('signupOtpMsg', data.detail || 'Could not send OTP.');
@@ -212,7 +261,7 @@ async function handleSignup() {
   }
 
   try {
-    const { ok, data } = await postJSON('/api/auth/register', { name, email, password });
+    const { ok, data } = await postJSON('/api/auth/register', { name, email, password, account_type: accountType });
 
     if (!ok) {
       showAuthError('signupError', data.detail || 'Could not create account.');
@@ -326,6 +375,14 @@ function updateLoggedInUser() {
 
 window.addEventListener('DOMContentLoaded', () => {
   if (document.getElementById('loginPage')) {
+    // Restore the last-used account type (or ?type=organization in the URL)
+    let savedType = 'individual';
+    try {
+      const qp = new URLSearchParams(window.location.search).get('type');
+      savedType = qp || localStorage.getItem('hv_account_type') || 'individual';
+    } catch (e) {}
+    setAccountType(savedType, { persist: false });
+
     if (authToken && currentUser) {
       window.location.href = '/dashboard';
     } else {
