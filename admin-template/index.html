@@ -333,9 +333,11 @@
       <div id="orgAddResult" class="muted" style="margin-bottom:1rem;"></div>
 
       <div class="sub-label" style="margin:0.5rem 0 0.5rem;" id="orgStudentsLabel">Students</div>
+      <div id="orgTrackSummary" class="muted" style="margin-bottom:0.6rem;"></div>
+      <button class="btn icon-btn" id="orgExportBtn" style="margin-bottom:0.6rem;">Export track record (CSV)</button>
       <div class="table-wrap">
-        <table style="min-width:560px;">
-          <thead><tr><th>Name</th><th>Email</th><th>Used / Total</th><th>Joined</th><th></th></tr></thead>
+        <table style="min-width:860px;">
+          <thead><tr><th>Name</th><th>Email</th><th>Used / Total</th><th>Completed</th><th>Avg score</th><th>Best</th><th>Integrity</th><th>Flagged</th><th>Last interview</th><th>Joined</th><th></th></tr></thead>
           <tbody id="orgStudentsTbody"></tbody>
         </table>
       </div>
@@ -815,19 +817,57 @@ function togglePasswordVisibility(inputId, toggleEl) {
     } catch (ex) { showToast(ex.message, true); }
   }
 
+  let lastOrgData = null;
+
   function renderOrgStudents(o){
+    lastOrgData = o;
     $('orgStudentsLabel').textContent = `Students (${o.students.length}${o.max_students ? ' / ' + o.max_students : ''})`;
+
+    const t = o.track_summary;
+    $('orgTrackSummary').textContent = t
+      ? `${t.students_active} of ${t.students_total} students have completed an interview · ${t.interviews_completed} interviews done · batch avg score ${t.avg_score ?? '—'} · ${t.flagged_students} student(s) with integrity flags`
+      : '';
+
     $('orgStudentsTbody').innerHTML = o.students.map(st => `
       <tr>
         <td>${escapeHtml(st.name)}</td>
         <td>${escapeHtml(st.email)}</td>
         <td>${st.interviews_used} / ${st.interviews_total}</td>
+        <td>${st.completed_count ?? 0}</td>
+        <td>${st.avg_score ?? '—'}</td>
+        <td>${st.best_score ?? '—'}</td>
+        <td>${st.avg_integrity != null ? st.avg_integrity + '%' : '—'}</td>
+        <td>${st.flagged_count ? `<span class="pill pill-orange">${st.flagged_count}</span>` : '0'}</td>
+        <td>${fmtDate(st.last_interview_at)}</td>
         <td>${fmtDate(st.joined_at)}</td>
         <td><button class="btn icon-btn danger" onclick="HVAdmin.removeOrgStudent(${st.id})">Remove</button></td>
       </tr>
     `).join('');
     $('orgStudentsEmpty').style.display = o.students.length ? 'none' : 'block';
   }
+
+  // Download the college's batch review as CSV (Excel opens it directly).
+  $('orgExportBtn').addEventListener('click', () => {
+    if (!lastOrgData || !lastOrgData.students.length) { showToast('No students to export yet', true); return; }
+    const cell = v => {
+      let x = (v == null ? '' : String(v));
+      if (/^[=+\-@]/.test(x)) x = "'" + x;           // block spreadsheet formula injection
+      return '"' + x.replace(/"/g, '""') + '"';
+    };
+    const head = ['Name','Email','Interviews used','Interviews total','Completed','Avg score','Best score','Avg integrity %','Flagged','Last interview','Joined'];
+    const rows = lastOrgData.students.map(st => [
+      st.name, st.email, st.interviews_used, st.interviews_total, st.completed_count,
+      st.avg_score, st.best_score, st.avg_integrity, st.flagged_count,
+      st.last_interview_at ? st.last_interview_at.slice(0,10) : '', st.joined_at ? st.joined_at.slice(0,10) : ''
+    ]);
+    const csv = [head, ...rows].map(r => r.map(cell).join(',')).join('\r\n');
+    const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = (lastOrgData.name || 'college').replace(/[^a-z0-9]+/gi, '-').toLowerCase() + '-track-record.csv';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  });
 
   $('closeOrgModal').addEventListener('click', () => $('orgModal').classList.remove('show'));
 

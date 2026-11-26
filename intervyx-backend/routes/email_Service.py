@@ -9,7 +9,9 @@
 # nothing outside this file and otp_utils.py needs to change.
 # ============================================================
 
+import html
 import logging
+import os
 import httpx
 
 import config
@@ -98,4 +100,58 @@ async def send_otp_email(to_email: str, otp: str, purpose: str, name: str = "") 
 
     except httpx.HTTPError as e:
         logger.error(f"Brevo request error for {to_email}: {e}")
+        return False
+
+
+# ------------------------------------------------------------
+# Organization: "your registration was approved" notification
+# Sent when the admin approves a student who was blocked because
+# their college had reached its max-students limit.
+# ------------------------------------------------------------
+async def send_org_approval_email(to_email: str, org_name: str) -> bool:
+    """Best-effort notification. Returns True if sent. Never raises, so a
+    mail problem can't undo the admin's approval."""
+    if not config.BREVO_API_KEY:
+        logger.warning(f"BREVO_API_KEY not set. Approval mail for {to_email} ({org_name}) not sent.")
+        return False
+
+    site = (os.getenv("FRONTEND_URL") or "https://intervyx-ai.vercel.app").rstrip("/")
+    link = f"{site}/auth?type=organization"
+    safe_org = html.escape(org_name or "your college")
+
+    content = f"""
+    <div style="font-family: Arial, sans-serif; max-width: 480px; margin: 0 auto; padding: 24px;">
+      <h2 style="color:#111;">You're approved</h2>
+      <p>Good news — your registration request for <strong>{safe_org}</strong> on Intervyx has been approved.</p>
+      <p>You can now sign up from the <strong>College / Organization</strong> tab using this same email address,
+         verify it with an OTP and set your password.</p>
+      <p style="margin: 24px 0;">
+        <a href="{link}" style="background:#111;color:#fff;padding:12px 22px;border-radius:8px;text-decoration:none;">Register now</a>
+      </p>
+      <p style="color:#999; font-size: 12px; margin-top: 32px;">If you didn't ask to join this college on Intervyx, you can ignore this email.</p>
+    </div>
+    """
+
+    payload = {
+        "sender": {"name": config.BREVO_SENDER_NAME, "email": config.BREVO_SENDER_EMAIL},
+        "to": [{"email": to_email, "name": to_email}],
+        "subject": f"Your Intervyx registration for {org_name or 'your college'} is approved",
+        "htmlContent": content,
+    }
+    headers = {
+        "accept": "application/json",
+        "api-key": config.BREVO_API_KEY,
+        "content-type": "application/json",
+    }
+
+    try:
+        async with httpx.AsyncClient(timeout=10) as client:
+            response = await client.post(BREVO_ENDPOINT, json=payload, headers=headers)
+        if response.status_code in (200, 201):
+            logger.info(f"Approval email sent to {to_email}")
+            return True
+        logger.error(f"Brevo approval mail failed ({response.status_code}) for {to_email}: {response.text}")
+        return False
+    except httpx.HTTPError as e:
+        logger.error(f"Brevo approval mail error for {to_email}: {e}")
         return False

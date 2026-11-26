@@ -29,6 +29,7 @@ import config
 from models.database import get_db, User, Interview, InterviewQuestion, Feedback, SiteVisit, Transaction, Organization, OrganizationEmail, to_utc_iso
 from models.plans import get_access, org_state, DEFAULT_ORG_INTERVIEWS_PER_STUDENT
 from models.email_utils import canonicalize_email
+from routes.email_Service import send_org_approval_email
 from models.rate_limiter import is_limited, record_failure, clear, get_client_ip, format_retry_after
 from models.auth_utils import (
     hash_password, verify_password, create_access_token, decode_access_token,
@@ -443,6 +444,42 @@ def _mark_registered_entry(db: Session, org: Organization, user: User):
         entry.registered_at = now
 
 
+def _student_track_record(u: User, state) -> dict:
+    """One student's track record for the organization review table.
+    Only finished interviews with a score count towards averages; 'failed'
+    sessions (tab closed, network drop...) are not the student's fault and
+    are ignored. An interview is 'flagged' when it was terminated for
+    cheating or its integrity verdict is Suspicious / High Risk."""
+    valid = [i for i in u.interviews if i.status != "failed"]
+    done = [i for i in valid if i.status in ("completed", "cheating_terminated")]
+    scores = [i.overall_score for i in done if i.overall_score is not None]
+    integ = [i.feedback.integrity_score for i in done
+             if i.feedback is not None and i.feedback.integrity_score is not None]
+    flagged = 0
+    for i in done:
+        verdict = (i.feedback.integrity_verdict or "") if i.feedback is not None else ""
+        if i.status == "cheating_terminated" or verdict in ("Suspicious", "High Risk"):
+            flagged += 1
+    last_dt = max((i.completed_at or i.started_at for i in valid if (i.completed_at or i.started_at)), default=None)
+    return {
+        "id": u.id,
+        "name": u.name,
+        "email": u.email,
+        "is_verified": u.is_verified,
+        "joined_at": to_utc_iso(u.organization_joined_at),
+        "interview_count": len(valid),
+        "completed_count": len(done),
+        "avg_score": round(sum(scores) / len(scores), 1) if scores else None,
+        "best_score": round(max(scores), 1) if scores else None,
+        "avg_integrity": round(sum(integ) / len(integ)) if integ else None,
+        "flagged_count": flagged,
+        "last_interview_at": to_utc_iso(last_dt) if last_dt else None,
+        "interviews_used": state["used"] if state else 0,
+        "interviews_remaining": state["remaining"] if state else 0,
+        "interviews_total": state["total"] if state else 0,
+    }
+
+
 @router.get("/admin/organizations")
 async def list_organizations(db: Session = Depends(get_db), _admin=Depends(get_current_admin)):
     orgs = db.query(Organization).order_by(Organization.created_at.desc()).all()
@@ -498,21 +535,23 @@ async def get_organization(org_id: int, db: Session = Depends(get_db), _admin=De
     student_rows = []
     for u in students:
         state = org_state(db, u)
-        student_rows.append({
-            "id": u.id,
-            "name": u.name,
-            "email": u.email,
-            "is_verified": u.is_verified,
-            "joined_at": to_utc_iso(u.organization_joined_at),
-            "interview_count": len([i for i in u.interviews if i.status != "failed"]),
-            "interviews_used": state["used"] if state else 0,
-            "interviews_remaining": state["remaining"] if state else 0,
-            "interviews_total": state["total"] if state else 0,
-        })
+        student_rows.append(_student_track_record(u, state))
+
+    # College-level summary, so the admin can review the whole batch at a glance.
+    scored = [r["avg_score"] for r in student_rows if r["avg_score"] is not None]
+    summary = {
+        "students_total": len(student_rows),
+        "students_active": len([r for r in student_rows if r["completed_count"] > 0]),
+        "students_not_started": len([r for r in student_rows if r["completed_count"] == 0]),
+        "interviews_completed": sum(r["completed_count"] for r in student_rows),
+        "avg_score": round(sum(scored) / len(scored), 1) if scored else None,
+        "flagged_students": len([r for r in student_rows if r["flagged_count"] > 0]),
+    }
 
     return {
         **_org_summary(org, len(students)),
         "students": student_rows,
+        "track_summary": summary,
         "allowed_emails": [_email_row(e) for e in _sorted_entries(org)],
     }
 
@@ -854,7 +893,13 @@ async def approve_registration_request(
     entry.approved_at = datetime.utcnow()
     db.commit()
     logger.info(f"Admin approved registration of {entry.email} for organization {org_id}")
-    return {"message": f"{entry.email} can now register", "email": _email_row(entry)}
+
+    # Tell the student they can register now (best-effort — approval stays
+    # valid even if the email fails).
+    org = db.query(Organization).filter(Organization.id == org_id).first()
+    notified = await send_org_approval_email(entry.email, org.name if org else "")
+    msg = f"{entry.email} can now register" + (" — notified by email" if notified else " (email not sent — tell them directly)")
+    return {"message": msg, "email": _email_row(entry), "notified": notified}
 
 
 @router.post("/admin/organizations/{org_id}/emails/{entry_id}/reject")
