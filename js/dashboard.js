@@ -20,14 +20,13 @@ if (new URLSearchParams(window.location.search).get('openPayment') === '1') {
   });
 }
 
-// Set by loadDashboard() from /api/dashboard's stats.interviews_remaining_free.
-// null until the first successful load — treated as "don't know yet" so we
-// never wrongly block a click before the data has arrived.
-let remainingFreeInterviews = null;
-
-// Same idea, but for paid users' 5/day cap — null means "not a paid
-// user" or "not loaded yet", either way we don't block on it.
-let remainingTodayInterviews = null;
+// Latest /api/dashboard stats, set by loadDashboard(). null until the first
+// successful load — treated as "don't know yet" so we never wrongly block a
+// click before the data has arrived. dashAccess = stats.access, i.e. whether
+// the NEXT interview is allowed and, if not, why (organization plan →
+// individual plan → free trial; same check the backend enforces).
+let dashStats = null;
+let dashAccess = null;
 
 // ────────────────────────────────────────────
 // "+ New Interview" pre-check — runs BEFORE navigating to the setup
@@ -38,44 +37,39 @@ let remainingTodayInterviews = null;
 // heads-up on the frontend.
 // ────────────────────────────────────────────
 function handleNewInterviewClick() {
-  const activeUntil = currentUser?.subscription_active_until ? new Date(currentUser.subscription_active_until) : null;
-  const hasActiveSubscription = !!(activeUntil && activeUntil.getTime() > Date.now());
-
-  if (hasActiveSubscription && remainingTodayInterviews === 0) {
-    showLimitModal('daily');
-    return;
-  }
-
-  if (hasActiveSubscription || remainingFreeInterviews === null || remainingFreeInterviews > 0) {
+  // Not loaded yet, or allowed → go ahead (the backend re-checks anyway).
+  if (!dashAccess || dashAccess.can_start) {
     window.location.href = '/interview';
     return;
   }
-
-  // No active subscription and no free interviews left. If they've
-  // purchased a plan before (subscription_plan is set even after it
-  // lapses), the more accurate message is "your plan expired" rather
-  // than "you used your free trial".
-  const hadPlanBefore = !!currentUser?.subscription_plan;
-  showLimitModal(hadPlanBefore ? 'expired' : 'quota');
+  showLimitModal(dashAccess.blocked_reason, dashAccess.message);
 }
 
-function showLimitModal(kind) {
+function showLimitModal(kind, message) {
   const icon  = document.getElementById('limitModalIcon');
   const title = document.getElementById('limitModalTitle');
   const sub   = document.getElementById('limitModalSub');
 
-  if (kind === 'expired') {
+  if (kind === 'plan_expired') {
     icon.textContent = '⏳';
     title.textContent = 'Your plan has expired';
-    sub.textContent = 'Your subscription has ended. Please renew a plan to continue taking interviews.';
-  } else if (kind === 'daily') {
-    icon.textContent = '⏰';
-    title.textContent = "Today's limit reached";
-    sub.textContent = "You've used all 5 interviews for today. Come back after midnight IST for more.";
+    sub.textContent = message || 'Your subscription has ended. Please renew a plan to continue taking interviews.';
+  } else if (kind === 'plan_quota_exceeded') {
+    icon.textContent = '🎟️';
+    title.textContent = 'Plan interviews used up';
+    sub.textContent = message || "You've used all the interviews in your plan. Buy another plan to continue.";
+  } else if (kind === 'org_quota_exceeded') {
+    icon.textContent = '🏢';
+    title.textContent = 'Organization interviews used up';
+    sub.textContent = message || "You've used all the interviews of your organization plan.";
+  } else if (kind === 'org_expired') {
+    icon.textContent = '🏢';
+    title.textContent = 'Organization plan expired';
+    sub.textContent = message || 'Your organization plan has expired. Please contact your organization admin.';
   } else {
     icon.textContent = '🔒';
     title.textContent = 'Free interviews used up';
-    sub.textContent = "You've used all 3 free interviews. Please purchase a plan to continue.";
+    sub.textContent = message || "You've used all 2 free interviews. Please purchase a plan to continue.";
   }
 
   document.getElementById('limitModalBackdrop').classList.add('open');
@@ -166,7 +160,7 @@ function showComingSoon(feature) {
 // ────────────────────────────────────────────
 // PAYMENT — Razorpay checkout for Weekly/Monthly plans
 // ────────────────────────────────────────────
-const PLAN_LABELS = { weekly: 'Weekly Plan (₹99)', monthly: 'Monthly Plan (₹299)' };
+const PLAN_LABELS = { weekly: 'Weekly Plan (₹149 · 15 interviews)', monthly: 'Monthly Plan (₹499 · 60 interviews)' };
 
 async function startCheckout(plan, btnEl) {
   if (btnEl) { btnEl.disabled = true; btnEl.dataset.originalText = btnEl.textContent; btnEl.textContent = 'Please wait…'; }
@@ -253,6 +247,7 @@ async function startCheckout(plan, btnEl) {
             renderSubscriptionStatus(currentUser);
           }
           loadPaymentHistory();
+          loadDashboard(); // refresh interviews-left, banners and the "New Interview" pre-check
 
           showToast(`${PLAN_LABELS[plan]} activated! 🎉`, false);
         } catch (verifyErr) {
@@ -356,7 +351,9 @@ function renderPremiumDashboardBanner(user) {
   const expiryText = activeUntil.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
 
   document.getElementById('premiumDashTitle').textContent = `Premium Member — ${planLabel}`;
-  document.getElementById('premiumDashSub').textContent = `Unlimited interviews unlocked · Valid till ${expiryText}`;
+  const pq = dashStats && dashStats.plan_interviews;
+  const quotaText = pq && pq.active ? `${pq.remaining} of ${pq.total} interviews left · ` : '';
+  document.getElementById('premiumDashSub').textContent = `${quotaText}Valid till ${expiryText}`;
   document.getElementById('premiumDashDays').textContent = `${daysLeft} day${daysLeft === 1 ? '' : 's'} left`;
   banner.classList.remove('hidden');
 }
@@ -430,7 +427,9 @@ function renderSubscriptionStatus(user) {
 
   // Active-plan banner on the Payment page
   document.getElementById('activePlanName').textContent = `${planLabel} — Active`;
-  document.getElementById('activePlanExpiry').textContent = `Valid till ${expiryText}`;
+  const apq = dashStats && dashStats.plan_interviews;
+  const apQuota = apq && apq.active ? `${apq.remaining} of ${apq.total} interviews left · ` : '';
+  document.getElementById('activePlanExpiry').textContent = `${apQuota}Valid till ${expiryText}`;
   document.getElementById('activePlanDays').textContent = `${daysLeft} day${daysLeft === 1 ? '' : 's'} left`;
   banner.classList.remove('hidden');
 
@@ -481,6 +480,7 @@ async function loadPaymentHistory() {
         <tr>
           <td>${t.plan_label}</td>
           <td class="hv-amount">${amount}</td>
+          <td>${t.interviews_granted != null ? t.interviews_granted : '—'}</td>
           <td>${paidOn}</td>
           <td>${validTill}</td>
           <td><span class="history-status-pill">${t.status}</span></td>
@@ -815,26 +815,57 @@ function getScoreColor(score) {
   return 'var(--hv-text-red)';
 }
 
-function renderFreeTrialBanner(remaining, total) {
+// Free-trial banner: only while the NEXT interview would come from the
+// free trial (i.e. no organization plan / individual plan is covering it).
+function renderFreeTrialBanner(stats) {
   const banner = document.getElementById('freeTrialBanner');
   const text = document.getElementById('freeTrialText');
   const badges = document.getElementById('freeTrialBadges');
 
-  if (remaining > 0) {
+  const freeTotal = stats.free_interviews_total || 2;
+  const remaining = stats.interviews_remaining_free;
+  const usedFree = Math.max(0, freeTotal - remaining);
+  const showFree = stats.access && stats.access.source === 'free' && remaining > 0;
+
+  if (showFree) {
     banner.style.display = 'flex';
     text.textContent = `You have ${remaining} free interview${remaining > 1 ? 's' : ''} remaining`;
     let html = '';
-    for (let i = 0; i < 3; i++) {
-      if (i < Math.min(total, 3)) {
-        html += `<div class="trial-dot used">✓</div>`;
-      } else {
-        html += `<div class="trial-dot available">${i + 1}</div>`;
-      }
+    for (let i = 0; i < freeTotal; i++) {
+      html += i < usedFree
+        ? `<div class="trial-dot used">✓</div>`
+        : `<div class="trial-dot available">${i + 1}</div>`;
     }
     badges.innerHTML = html;
   } else {
     banner.style.display = 'none';
   }
+}
+
+// Organization banner: shown only to students the admin added to an
+// organization. Individual users never see it.
+function renderOrgBanner(user, stats) {
+  const banner = document.getElementById('orgDashBanner');
+  if (!banner) return;
+  const org = user && user.organization;
+  const oq = stats && stats.organization_interviews;
+  if (!org || !oq) { banner.classList.add('hidden'); return; }
+
+  document.getElementById('orgDashTitle').textContent = `${org.name} — Organization plan`;
+  const daysEl = document.getElementById('orgDashDays');
+  const subEl = document.getElementById('orgDashSub');
+
+  if (oq.is_active) {
+    const until = org.active_until ? new Date(org.active_until) : null;
+    const daysLeft = until ? Math.max(1, Math.ceil((until.getTime() - Date.now()) / 86400000)) : null;
+    const untilText = until ? until.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+    subEl.textContent = `${oq.remaining} of ${oq.total} interviews left` + (untilText ? ` · Valid till ${untilText}` : '');
+    daysEl.textContent = daysLeft ? `${daysLeft} day${daysLeft === 1 ? '' : 's'} left` : 'Active';
+  } else {
+    subEl.textContent = 'This organization plan has expired — please contact your organization admin.';
+    daysEl.textContent = 'Expired';
+  }
+  banner.classList.remove('hidden');
 }
 
 function renderStats(stats) {
@@ -843,6 +874,11 @@ function renderStats(stats) {
       <div class="stat-icon">🎯</div>
       <div class="stat-value stat-purple">${stats.total_interviews}</div>
       <div class="stat-label">Total Interviews</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon">🎟️</div>
+      <div class="stat-value stat-purple">${stats.access ? stats.access.remaining : 0}</div>
+      <div class="stat-label">Interviews Left</div>
     </div>
     <div class="stat-card">
       <div class="stat-icon">✅</div>
@@ -940,13 +976,21 @@ async function loadDashboard() {
     document.getElementById('welcomeText').textContent =
       `Welcome back, ${data.user.name.split(' ')[0]}! 👋`;
 
+    // Keep the quota numbers BEFORE rendering profile widgets — the plan
+    // banners read "X of Y interviews left" from dashStats.
+    dashStats = data.stats;
+    dashAccess = data.stats.access;
+    if (currentUser) {
+      currentUser.organization = data.user.organization || null;
+      currentUser.account_type = data.user.account_type || 'individual';
+    }
+
     // Profile widgets (header avatar, mini dropdown, big panel)
     populatePersonalInfo(data.user);
 
-    // Free trial banner
-    renderFreeTrialBanner(data.stats.interviews_remaining_free, data.stats.total_interviews);
-    remainingFreeInterviews = data.stats.interviews_remaining_free;
-    remainingTodayInterviews = data.stats.interviews_remaining_today;
+    // Free trial banner (only while the free trial is what's being used)
+    renderFreeTrialBanner(data.stats);
+    renderOrgBanner(data.user, data.stats);
 
     // Stats
     renderStats(data.stats);

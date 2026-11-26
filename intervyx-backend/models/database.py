@@ -64,19 +64,64 @@ class User(Base):
     # in config.py for the enforced size cap.
     profile_picture  = Column(Text, nullable=True)
 
-    # Subscription tracking (see Intervyx Pricing Plan Proposal — Weekly ₹99
-    # / Monthly ₹299, unlimited access, one-time pass, no auto-renewal).
-    # No purchase endpoint exists yet — these are set manually / by a future
-    # payment-gateway webhook once checkout is wired up. "plan" is 'weekly'
-    # or 'monthly'; access is valid up to (and hard-cuts off at) active_until.
+    # Subscription tracking — Weekly ₹149 (7 days, 15 interviews) /
+    # Monthly ₹499 (30 days, 60 interviews), one-time pass, no auto-renewal.
+    # "plan" is 'weekly' or 'monthly'; access is valid up to (and hard-cuts
+    # off at) active_until, OR when the plan's interviews are used up —
+    # whichever comes first. The numbers live in models/plans.py.
     subscription_plan         = Column(String, nullable=True)
     subscription_active_until = Column(DateTime, nullable=True)
+
+    # Current individual-plan "window": when it started and how many
+    # interviews it includes in total (stacked if the user buys again while
+    # still active). Interviews started on/after plan_window_start count
+    # against plan_interviews_total. NULL for accounts that bought under the
+    # old unlimited model — models/plans.py handles that fallback.
+    plan_window_start      = Column(DateTime, nullable=True)
+    plan_interviews_total  = Column(Integer, nullable=True)
+
+    # Organization membership. NULL = individual user. Set ONLY by the admin
+    # (admin portal -> Organizations); users cannot join an organization
+    # themselves. A member's interviews are covered by the organization's plan.
+    organization_id        = Column(Integer, ForeignKey("organizations.id"), nullable=True, index=True)
+    organization_joined_at = Column(DateTime, nullable=True)
 
     created_at       = Column(DateTime, default=datetime.utcnow)
 
     # Relationships
     interviews = relationship("Interview", back_populates="user", cascade="all, delete")
     transactions = relationship("Transaction", back_populates="user", cascade="all, delete")
+    organization = relationship("Organization", back_populates="members")
+
+
+# ============================================================
+# ORGANIZATION TABLE
+# An organization plan is created and managed ONLY from the admin portal
+# (college, training institute, company...). Admin assigns existing
+# students to it; every member gets `interviews_per_student` interviews
+# until `active_until`. A user with organization_id = NULL is an individual.
+# ============================================================
+class Organization(Base):
+    __tablename__ = "organizations"
+
+    id                      = Column(Integer, primary_key=True, index=True)
+    name                    = Column(String, unique=True, index=True, nullable=False)
+
+    interviews_per_student  = Column(Integer, nullable=False, default=60)
+    starts_at               = Column(DateTime, default=datetime.utcnow, nullable=False)
+    active_until            = Column(DateTime, nullable=False)
+    is_active               = Column(Boolean, default=True, nullable=False)
+
+    # Optional cap on how many students can be assigned (NULL = no cap).
+    max_students            = Column(Integer, nullable=True)
+
+    contact_name            = Column(String, nullable=True)
+    contact_email           = Column(String, nullable=True)
+    notes                   = Column(Text, nullable=True)
+
+    created_at              = Column(DateTime, default=datetime.utcnow)
+
+    members = relationship("User", back_populates="organization")
 
 
 # ============================================================
@@ -98,6 +143,8 @@ class Transaction(Base):
 
     razorpay_order_id    = Column(String, nullable=False)
     razorpay_payment_id  = Column(String, nullable=False, unique=True, index=True)
+
+    interviews_granted   = Column(Integer, nullable=True)   # interviews this purchase added (NULL on pre-quota-model rows)
 
     status               = Column(String, default="success", nullable=False)  # only successful payments are ever stored
     active_until          = Column(DateTime, nullable=False)  # subscription_active_until AFTER this payment was applied

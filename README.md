@@ -42,10 +42,11 @@ Intervyx fixes that: an AI interviewer that reads your resume (and the actual jo
 - A full integrity report after every session, so you know exactly how you'd fare under exam-like conditions
 
 **Simple, Fair Pricing**
-- Free trial — 3 interviews, no card required
-- Weekly plan — ₹99 / 7 days
-- Monthly plan — ₹299 / 30 days
-- Paid plans: up to 5 interviews per day for the life of the pass (fair-use limit, resets at midnight IST)
+- Free trial — 2 interviews, no card required
+- Weekly plan — ₹149 / 7 days / 15 interviews
+- Monthly plan — ₹499 / 30 days / 60 interviews
+- A plan ends when its validity ends or its interviews run out, whichever comes first; buying again while active adds both
+- Organization plan — created and managed only from the admin portal. Admin assigns existing students to an organization (interviews per student + validity); students without an organization are individual users
 - Secure payments via Razorpay
 
 ## Tech Stack

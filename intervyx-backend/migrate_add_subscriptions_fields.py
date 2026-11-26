@@ -3,8 +3,8 @@
 # columns to users table
 # File: migrate_add_subscription_fields.py
 #
-# Part of the Weekly (₹99/7d) / Monthly (₹299/30d) subscription
-# model — see "Intervyx Pricing Plan Proposal". No purchase
+# Part of the Weekly (₹149/7d, 15 interviews) / Monthly (₹499/30d,
+# 60 interviews) subscription model (see models/plans.py). No purchase
 # endpoint exists yet; these columns just get the DB ready ahead
 # of wiring a payment gateway.
 #

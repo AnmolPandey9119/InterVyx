@@ -11,6 +11,8 @@
 #
 # Covers full CRUD on:
 #   - Users
+#   - Organizations (organization plan — admin-only; students are grouped
+#     under their organization, everyone else is an "individual")
 #   - Interviews
 #   - Interview questions/answers
 #   - Feedback
@@ -24,7 +26,8 @@ from typing import Optional
 import logging
 
 import config
-from models.database import get_db, User, Interview, InterviewQuestion, Feedback, SiteVisit, Transaction, to_utc_iso
+from models.database import get_db, User, Interview, InterviewQuestion, Feedback, SiteVisit, Transaction, Organization, to_utc_iso
+from models.plans import get_access, org_state, DEFAULT_ORG_INTERVIEWS_PER_STUDENT
 from models.rate_limiter import is_limited, record_failure, clear, get_client_ip, format_retry_after
 from models.auth_utils import (
     hash_password, verify_password, create_access_token, decode_access_token,
@@ -34,6 +37,7 @@ from models.schemas import (
     AdminLogin, AdminToken,
     AdminUserUpdate, AdminInterviewUpdate,
     AdminQuestionUpdate, AdminFeedbackUpdate,
+    AdminOrganizationCreate, AdminOrganizationUpdate, AdminAssignStudents, AdminUserOrganization,
 )
 
 logger = logging.getLogger(__name__)
@@ -105,6 +109,9 @@ async def get_stats(db: Session = Depends(get_db), _admin=Depends(get_current_ad
         "completed_interviews": db.query(Interview).filter(Interview.status == "completed").count(),
         "verified_users": db.query(User).filter(User.is_verified == True).count(),  # noqa: E712
         "premium_users": db.query(User).filter(User.subscription_active_until > datetime.utcnow()).count(),
+        "total_organizations": db.query(Organization).count(),
+        "organization_students": db.query(User).filter(User.organization_id.isnot(None)).count(),
+        "individual_users": db.query(User).filter(User.organization_id.is_(None)).count(),
         "private_interviews": db.query(Interview).filter(Interview.sector == "private").count(),
         "government_interviews": db.query(Interview).filter(Interview.sector == "government").count(),
         "total_visitors": visit_row.total_visits if visit_row else 0,
@@ -221,6 +228,9 @@ async def list_users(db: Session = Depends(get_db), _admin=Depends(get_current_a
             "is_verified": u.is_verified,
             "created_at": to_utc_iso(u.created_at),
             "interview_count": len(u.interviews),
+            "account_type": "organization" if u.organization_id else "individual",
+            "organization_id": u.organization_id,
+            "organization_name": u.organization.name if u.organization else None,
             **_membership_info(u, latest_txns.get(u.id)),
         }
         for idx, u in enumerate(users, start=1)
@@ -249,10 +259,15 @@ async def get_user(user_id: int, db: Session = Depends(get_db), _admin=Depends(g
         "is_verified": user.is_verified,
         "created_at": to_utc_iso(user.created_at),
         **_membership_info(user, transactions[0] if transactions else None),
+        "account_type": "organization" if user.organization_id else "individual",
+        "organization_id": user.organization_id,
+        "organization_name": user.organization.name if user.organization else None,
+        "access": _access_summary(db, user),
         "transactions": [
             {
                 "id": t.id,
                 "plan": t.plan,
+                "interviews_granted": t.interviews_granted,
                 "amount_paise": t.amount_paise,
                 "currency": t.currency,
                 "status": t.status,
@@ -312,6 +327,319 @@ async def delete_user(user_id: int, db: Session = Depends(get_db), _admin=Depend
     db.commit()
     logger.info(f"Admin deleted user {user_id}")
     return {"message": "User and all related data deleted"}
+
+
+# ============================================================
+# ORGANIZATIONS — the "organizational plan" (admin-only)
+#
+# Students never buy or join an organization themselves. The admin:
+#   1. creates an organization (name, interviews per student, validity),
+#   2. assigns existing student accounts to it (by email),
+#   3. can see every organization's students as a group, while users
+#      who belong to no organization stay "individual", exactly as before.
+# A student's interviews are covered by the organization plan until the
+# organization's validity ends or the student uses up their quota
+# (rules live in models/plans.py).
+# ============================================================
+def _access_summary(db: Session, user: User) -> dict:
+    """Compact version of models/plans.get_access() for admin screens."""
+    a = get_access(db, user)
+    return {
+        "source": a["source"],
+        "can_start": a["can_start"],
+        "remaining": a["remaining"],
+        "total": a["total"],
+        "used": a["used"],
+        "blocked_reason": a["blocked_reason"],
+        "free_remaining": a["free"]["remaining"],
+    }
+
+
+def _naive_utc(dt: datetime) -> datetime:
+    """DB stores naive-UTC datetimes; convert anything tz-aware first."""
+    if dt.tzinfo is not None:
+        from datetime import timezone
+        dt = dt.astimezone(timezone.utc).replace(tzinfo=None)
+    return dt
+
+
+def _org_summary(org: Organization, member_count: int) -> dict:
+    now = datetime.utcnow()
+    is_live = bool(org.is_active and org.active_until and org.active_until > now)
+    if not org.is_active:
+        status = "disabled"
+    elif is_live:
+        status = "active"
+    else:
+        status = "expired"
+    return {
+        "id": org.id,
+        "name": org.name,
+        "interviews_per_student": org.interviews_per_student,
+        "starts_at": to_utc_iso(org.starts_at),
+        "active_until": to_utc_iso(org.active_until),
+        "is_active": org.is_active,
+        "status": status,
+        "max_students": org.max_students,
+        "student_count": member_count,
+        "contact_name": org.contact_name,
+        "contact_email": org.contact_email,
+        "notes": org.notes,
+        "created_at": to_utc_iso(org.created_at),
+    }
+
+
+@router.get("/admin/organizations")
+async def list_organizations(db: Session = Depends(get_db), _admin=Depends(get_current_admin)):
+    orgs = db.query(Organization).order_by(Organization.created_at.desc()).all()
+    return [_org_summary(o, len(o.members)) for o in orgs]
+
+
+@router.post("/admin/organizations")
+async def create_organization(
+    payload: AdminOrganizationCreate,
+    db: Session = Depends(get_db),
+    _admin=Depends(get_current_admin),
+):
+    name = payload.name.strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="Organization name is required")
+    if db.query(Organization).filter(Organization.name == name).first():
+        raise HTTPException(status_code=400, detail="An organization with this name already exists")
+
+    per_student = payload.interviews_per_student or DEFAULT_ORG_INTERVIEWS_PER_STUDENT
+    if per_student < 1:
+        raise HTTPException(status_code=400, detail="Interviews per student must be at least 1")
+    if payload.valid_days < 1:
+        raise HTTPException(status_code=400, detail="Validity must be at least 1 day")
+    if payload.max_students is not None and payload.max_students < 1:
+        raise HTTPException(status_code=400, detail="Student limit must be at least 1")
+
+    now = datetime.utcnow()
+    org = Organization(
+        name=name,
+        interviews_per_student=per_student,
+        starts_at=now,
+        active_until=now + timedelta(days=payload.valid_days),
+        is_active=True,
+        max_students=payload.max_students,
+        contact_name=(payload.contact_name or "").strip() or None,
+        contact_email=(payload.contact_email or "").strip() or None,
+        notes=(payload.notes or "").strip() or None,
+    )
+    db.add(org)
+    db.commit()
+    db.refresh(org)
+    logger.info(f"Admin created organization {org.id} ({org.name})")
+    return _org_summary(org, 0)
+
+
+@router.get("/admin/organizations/{org_id}")
+async def get_organization(org_id: int, db: Session = Depends(get_db), _admin=Depends(get_current_admin)):
+    org = db.query(Organization).filter(Organization.id == org_id).first()
+    if not org:
+        raise HTTPException(status_code=404, detail="Organization not found")
+
+    students = sorted(org.members, key=lambda u: (u.name or "").lower())
+    student_rows = []
+    for u in students:
+        state = org_state(db, u)
+        student_rows.append({
+            "id": u.id,
+            "name": u.name,
+            "email": u.email,
+            "is_verified": u.is_verified,
+            "joined_at": to_utc_iso(u.organization_joined_at),
+            "interview_count": len([i for i in u.interviews if i.status != "failed"]),
+            "interviews_used": state["used"] if state else 0,
+            "interviews_remaining": state["remaining"] if state else 0,
+            "interviews_total": state["total"] if state else 0,
+        })
+
+    return {**_org_summary(org, len(students)), "students": student_rows}
+
+
+@router.put("/admin/organizations/{org_id}")
+async def update_organization(
+    org_id: int,
+    payload: AdminOrganizationUpdate,
+    db: Session = Depends(get_db),
+    _admin=Depends(get_current_admin),
+):
+    org = db.query(Organization).filter(Organization.id == org_id).first()
+    if not org:
+        raise HTTPException(status_code=404, detail="Organization not found")
+
+    if payload.name is not None:
+        name = payload.name.strip()
+        if not name:
+            raise HTTPException(status_code=400, detail="Organization name cannot be empty")
+        clash = db.query(Organization).filter(Organization.name == name, Organization.id != org_id).first()
+        if clash:
+            raise HTTPException(status_code=400, detail="Another organization already uses that name")
+        org.name = name
+
+    if payload.interviews_per_student is not None:
+        if payload.interviews_per_student < 1:
+            raise HTTPException(status_code=400, detail="Interviews per student must be at least 1")
+        org.interviews_per_student = payload.interviews_per_student
+
+    if payload.max_students is not None:
+        if payload.max_students < 1:
+            raise HTTPException(status_code=400, detail="Student limit must be at least 1")
+        if payload.max_students < len(org.members):
+            raise HTTPException(
+                status_code=400,
+                detail=f"This organization already has {len(org.members)} students — the limit can't be lower than that.",
+            )
+        org.max_students = payload.max_students
+
+    now = datetime.utcnow()
+    if payload.active_until is not None:
+        org.active_until = _naive_utc(payload.active_until)
+    elif payload.extend_days:
+        base = org.active_until if (org.active_until and org.active_until > now) else now
+        org.active_until = base + timedelta(days=payload.extend_days)
+
+    if payload.reset_quota:
+        # New term: everyone's used-count restarts from today.
+        org.starts_at = now
+
+    if payload.is_active is not None:
+        org.is_active = payload.is_active
+    if payload.contact_name is not None:
+        org.contact_name = payload.contact_name.strip() or None
+    if payload.contact_email is not None:
+        org.contact_email = payload.contact_email.strip() or None
+    if payload.notes is not None:
+        org.notes = payload.notes.strip() or None
+
+    db.commit()
+    db.refresh(org)
+    logger.info(f"Admin updated organization {org.id}")
+    return _org_summary(org, len(org.members))
+
+
+@router.delete("/admin/organizations/{org_id}")
+async def delete_organization(org_id: int, db: Session = Depends(get_db), _admin=Depends(get_current_admin)):
+    org = db.query(Organization).filter(Organization.id == org_id).first()
+    if not org:
+        raise HTTPException(status_code=404, detail="Organization not found")
+
+    # Students are NOT deleted — they simply become individual users again.
+    detached = 0
+    for u in list(org.members):
+        u.organization_id = None
+        u.organization_joined_at = None
+        detached += 1
+
+    db.delete(org)
+    db.commit()
+    logger.info(f"Admin deleted organization {org_id}; {detached} students are now individual")
+    return {"message": "Organization deleted", "students_detached": detached}
+
+
+@router.post("/admin/organizations/{org_id}/students")
+async def assign_students(
+    org_id: int,
+    payload: AdminAssignStudents,
+    db: Session = Depends(get_db),
+    _admin=Depends(get_current_admin),
+):
+    """Assigns EXISTING user accounts (matched by email) to the organization.
+    Students who haven't signed up yet are reported back as not_found so the
+    admin can ask them to register first, then assign again."""
+    org = db.query(Organization).filter(Organization.id == org_id).first()
+    if not org:
+        raise HTTPException(status_code=404, detail="Organization not found")
+
+    emails = []
+    for e in payload.emails:
+        e = (e or "").strip().lower()
+        if e and e not in emails:
+            emails.append(e)
+    if not emails:
+        raise HTTPException(status_code=400, detail="Provide at least one email")
+
+    now = datetime.utcnow()
+    assigned, already_here, in_other_org, not_found = [], [], [], []
+    current_count = len(org.members)
+
+    for email in emails:
+        user = db.query(User).filter(User.email == email).first()
+        if not user:
+            not_found.append(email)
+            continue
+        if user.organization_id == org.id:
+            already_here.append(email)
+            continue
+        if user.organization_id is not None:
+            in_other_org.append({"email": email, "organization": user.organization.name if user.organization else None})
+            continue
+        if org.max_students is not None and current_count >= org.max_students:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Student limit ({org.max_students}) reached. {len(assigned)} students were assigned before the limit hit.",
+            )
+        user.organization_id = org.id
+        user.organization_joined_at = now
+        current_count += 1
+        assigned.append(email)
+
+    db.commit()
+    logger.info(f"Admin assigned {len(assigned)} students to organization {org.id}")
+    return {
+        "assigned": assigned,
+        "already_in_this_organization": already_here,
+        "in_another_organization": in_other_org,
+        "not_found": not_found,
+    }
+
+
+@router.delete("/admin/organizations/{org_id}/students/{user_id}")
+async def remove_student(
+    org_id: int,
+    user_id: int,
+    db: Session = Depends(get_db),
+    _admin=Depends(get_current_admin),
+):
+    user = db.query(User).filter(User.id == user_id, User.organization_id == org_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="Student not found in this organization")
+    user.organization_id = None
+    user.organization_joined_at = None
+    db.commit()
+    logger.info(f"Admin removed user {user_id} from organization {org_id}")
+    return {"message": "Student removed — now an individual user"}
+
+
+@router.put("/admin/users/{user_id}/organization")
+async def set_user_organization(
+    user_id: int,
+    payload: AdminUserOrganization,
+    db: Session = Depends(get_db),
+    _admin=Depends(get_current_admin),
+):
+    """Move one user into an organization, or back to individual (organization_id = null)."""
+    user = db.query(User).filter(User.id == user_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    if payload.organization_id is None:
+        user.organization_id = None
+        user.organization_joined_at = None
+    else:
+        org = db.query(Organization).filter(Organization.id == payload.organization_id).first()
+        if not org:
+            raise HTTPException(status_code=404, detail="Organization not found")
+        if user.organization_id != org.id:
+            if org.max_students is not None and len(org.members) >= org.max_students:
+                raise HTTPException(status_code=400, detail=f"Student limit ({org.max_students}) reached for this organization")
+            user.organization_id = org.id
+            user.organization_joined_at = datetime.utcnow()
+
+    db.commit()
+    return {"message": "User updated", "organization_id": user.organization_id}
 
 
 # ============================================================

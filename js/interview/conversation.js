@@ -403,7 +403,7 @@ async function loadFirstQuestion() {
     // failure (fetch error, non-2xx response).
     console.error('AI question error:', err, err && err.stack);
     document.getElementById('currentQuestion').textContent =
-      `Could not start the interview: ${err && err.message ? err.message : 'unknown error'}. This session has been marked as failed and will NOT count against your free interviews — please try again.`;
+      `Could not start the interview: ${err && err.message ? err.message : 'unknown error'}. This session has been marked as failed and will NOT count against your interviews — please try again.`;
     reportInterviewFailure(`Could not reach the AI interviewer to load the first question: ${err && err.message ? err.message : 'unknown error'}`);
   } finally {
     setAvatarThinking(false);
@@ -450,7 +450,7 @@ async function loadNextQuestion() {
     if (idx !== -1) conversationHistory.splice(idx, 1); // don't leave it dangling if the call itself failed
     console.error('AI question error:', err);
     document.getElementById('currentQuestion').textContent =
-      'Lost connection to the AI interviewer. This session has been marked as failed and will NOT count against your free interviews — please start a new one.';
+      'Lost connection to the AI interviewer. This session has been marked as failed and will NOT count against your interviews — please start a new one.';
     reportInterviewFailure('Lost connection to the AI interviewer mid-session while loading the next question.');
   } finally {
     setAvatarThinking(false);
@@ -1064,7 +1064,7 @@ Respond with ONLY this JSON, no extra text:
   } catch (err) {
     console.error('Feedback error:', err);
     document.getElementById('currentQuestion').textContent =
-      "You completed the interview, but your report couldn't be generated due to a connection issue. This session has been marked as failed and will NOT count against your free interviews — please try again.";
+      "You completed the interview, but your report couldn't be generated due to a connection issue. This session has been marked as failed and will NOT count against your interviews — please try again.";
     reportInterviewFailure('Candidate completed the full interview, but the feedback report could not be generated or saved (network or API error).');
   }
 }

@@ -231,3 +231,37 @@ class FeedbackCreate(BaseModel):
     next_steps: Optional[str] = None
     personal_note: Optional[str] = None
     integrity_flags: Optional[dict] = None
+
+
+# ============================================================
+# ORGANIZATION SCHEMAS (admin only)
+# ============================================================
+class AdminOrganizationCreate(BaseModel):
+    name: str
+    interviews_per_student: Optional[int] = None   # defaults to models/plans.py DEFAULT_ORG_INTERVIEWS_PER_STUDENT
+    valid_days: int = 30                           # plan validity, counted from today
+    max_students: Optional[int] = None             # None = no cap
+    contact_name: Optional[str] = None
+    contact_email: Optional[str] = None
+    notes: Optional[str] = None
+
+class AdminOrganizationUpdate(BaseModel):
+    """All fields optional — only what's sent gets changed."""
+    name: Optional[str] = None
+    interviews_per_student: Optional[int] = None
+    active_until: Optional[datetime] = None        # set a new expiry date directly
+    extend_days: Optional[int] = None              # OR push the expiry out by N days
+    reset_quota: Optional[bool] = None             # True = start a fresh term today (everyone's count restarts)
+    max_students: Optional[int] = None
+    is_active: Optional[bool] = None
+    contact_name: Optional[str] = None
+    contact_email: Optional[str] = None
+    notes: Optional[str] = None
+
+class AdminAssignStudents(BaseModel):
+    """Assign existing users to an organization, by email."""
+    emails: List[str]
+
+class AdminUserOrganization(BaseModel):
+    """organization_id = null makes the user an individual again."""
+    organization_id: Optional[int] = None

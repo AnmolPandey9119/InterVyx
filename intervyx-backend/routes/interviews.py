@@ -14,6 +14,7 @@ import json
 
 from models.database import get_db, Interview, InterviewQuestion, Feedback, User, to_utc_iso
 from models.schemas import InterviewCreate, QuestionAnswer, InterviewResponse, FeedbackCreate, FailInterviewRequest
+from models.plans import get_access
 from routes.auth import get_current_user
 
 logger = logging.getLogger(__name__)
@@ -76,56 +77,19 @@ async def create_interview(
     # below is accurate (same reconciliation the dashboard already relies on).
     _reconcile_stale_interviews(db, current_user.id)
 
-    now = datetime.utcnow()
-    has_active_subscription = bool(
-        current_user.subscription_active_until and current_user.subscription_active_until > now
-    )
-
-    if not has_active_subscription:
-        # "failed" sessions don't count against the quota — same rule the
-        # dashboard's interviews_remaining_free uses, so the two stay in sync.
-        used = db.query(Interview).filter(
-            Interview.user_id == current_user.id,
-            Interview.status != "failed"
-        ).count()
-
-        if used >= 3:
-            raise HTTPException(
-                status_code=402,
-                detail={
-                    "error_code": "free_quota_exceeded",
-                    "message": "You've used all 3 free interviews. Please purchase a plan to continue.",
-                }
-            )
-    else:
-        # Paid plans are unlimited over the life of the subscription, but
-        # capped at 5/day — both as a fair-use practice limit and so a paid
-        # account can't be used to spin up unbounded interviews (each one
-        # allows up to MAX_CHAT_CALLS_PER_INTERVIEW /api/chat calls).
-        #
-        # "Day" here means IST calendar day (midnight to midnight India
-        # time), not UTC — matches how Indian users actually think about
-        # "today". started_at is stored in UTC, so we compute IST midnight
-        # and convert it back to UTC to use as the query boundary.
-        IST_OFFSET = timedelta(hours=5, minutes=30)
-        ist_now = now + IST_OFFSET
-        ist_midnight = datetime(ist_now.year, ist_now.month, ist_now.day)
-        today_start_utc = ist_midnight - IST_OFFSET
-
-        used_today = db.query(Interview).filter(
-            Interview.user_id == current_user.id,
-            Interview.status != "failed",
-            Interview.started_at >= today_start_utc
-        ).count()
-
-        if used_today >= 5:
-            raise HTTPException(
-                status_code=402,
-                detail={
-                    "error_code": "daily_limit_exceeded",
-                    "message": "You've reached today's limit of 5 interviews. Please try again after midnight IST.",
-                }
-            )
+    # One shared check (models/plans.py) decides access in this order:
+    #   organization plan -> individual plan (Weekly/Monthly) -> free trial.
+    # "failed" sessions never count. The dashboard uses the exact same
+    # function, so the pre-check and this real check always agree.
+    access = get_access(db, current_user)
+    if not access["can_start"]:
+        raise HTTPException(
+            status_code=402,
+            detail={
+                "error_code": access["blocked_reason"],
+                "message": access["message"],
+            }
+        )
 
     interview = Interview(
         user_id=current_user.id,
@@ -351,26 +315,9 @@ async def get_dashboard_stats(
             "failure_reason": i.failure_reason
         })
 
-    now = datetime.utcnow()
-    has_active_subscription = bool(
-        current_user.subscription_active_until and current_user.subscription_active_until > now
-    )
-
-    interviews_remaining_today = None
-    if has_active_subscription:
-        # Same IST-midnight window used by the actual limit check in
-        # create_interview — kept in sync so the dashboard's pre-check
-        # never says "you can start one" when the real endpoint would
-        # then reject it.
-        IST_OFFSET = timedelta(hours=5, minutes=30)
-        ist_now = now + IST_OFFSET
-        ist_midnight = datetime(ist_now.year, ist_now.month, ist_now.day)
-        today_start_utc = ist_midnight - IST_OFFSET
-        used_today = sum(
-            1 for i in countable
-            if i.started_at and i.started_at >= today_start_utc
-        )
-        interviews_remaining_today = max(0, 5 - used_today)
+    access = get_access(db, current_user)
+    org = access["organization"]
+    plan = access["plan"]
 
     return {
         "user": {
@@ -378,15 +325,47 @@ async def get_dashboard_stats(
             "email": current_user.email,
             "profile_picture": current_user.profile_picture,
             "subscription_plan": current_user.subscription_plan,
-            "subscription_active_until": to_utc_iso(current_user.subscription_active_until)
+            "subscription_active_until": to_utc_iso(current_user.subscription_active_until),
+            # None = individual user; otherwise the organization they belong to.
+            "account_type": "organization" if org else "individual",
+            "organization": {
+                "id": org["id"],
+                "name": org["name"],
+                "is_active": org["is_active"],
+                "active_until": to_utc_iso(org["active_until"]),
+            } if org else None,
         },
         "stats": {
             "total_interviews": total,
             "completed_interviews": len(completed),
             "average_score": avg_score,
             "best_score": best_score,
-            "interviews_remaining_free": max(0, 3 - total),
-            "interviews_remaining_today": interviews_remaining_today
+            # Free trial (2 interviews, lifetime)
+            "interviews_remaining_free": access["free"]["remaining"],
+            "free_interviews_total": access["free"]["total"],
+            # Per-plan quota — whichever source the NEXT interview will use
+            "access": {
+                "source": access["source"],            # organization | plan | free | none
+                "can_start": access["can_start"],
+                "remaining": access["remaining"],
+                "total": access["total"],
+                "used": access["used"],
+                "blocked_reason": access["blocked_reason"],
+                "message": access["message"],
+            },
+            "plan_interviews": {
+                "active": plan["active"],
+                "total": plan["total"],
+                "used": plan["used"],
+                "remaining": plan["remaining"],
+            } if plan else None,
+            "organization_interviews": {
+                "name": org["name"],
+                "is_active": org["is_active"],
+                "total": org["total"],
+                "used": org["used"],
+                "remaining": org["remaining"],
+            } if org else None,
         },
         "recent_interviews": recent
     }

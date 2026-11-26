@@ -17,6 +17,10 @@
 # This is a one-time payment per plan (no auto-renewal), matching
 # the existing subscription_plan / subscription_active_until fields
 # on the User model — see models/database.py.
+#
+# Plans (defined in models/plans.py):
+#   Weekly  ₹149 — 7 days,  15 interviews
+#   Monthly ₹499 — 30 days, 60 interviews
 # ============================================================
 
 import hashlib
@@ -31,20 +35,13 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from models.database import get_db, User, Transaction, to_utc_iso
+from models.plans import PLANS, personal_window
 from routes.auth import get_current_user
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
 RAZORPAY_API_BASE = "https://api.razorpay.com/v1"
-
-# plan -> (amount in paise, validity in days). Keep in sync with the
-# prices shown on the pricing page (Weekly ₹99 / Monthly ₹299).
-PLANS = {
-    "weekly":  {"amount_paise": 9900,  "days": 7,  "label": "Weekly Plan"},
-    "monthly": {"amount_paise": 29900, "days": 30, "label": "Monthly Plan"},
-}
-
 
 def _razorpay_auth():
     key_id = os.environ.get("RAZORPAY_KEY_ID")
@@ -121,11 +118,21 @@ def _activate_subscription(db: Session, user: User, plan: str, order_id: str, pa
 
     plan_info = PLANS[plan]
     now = datetime.utcnow()
-    # If they already have active time left on the same tier, extend from
-    # that instead of overwriting it (so an early renewal isn't wasted).
-    base_time = user.subscription_active_until
-    if not base_time or base_time < now:
+
+    # If they already have active time left, extend from that instead of
+    # overwriting it (so an early renewal isn't wasted) — and ADD the new
+    # plan's interviews on top of whatever they still have. If their plan
+    # had lapsed, a fresh window starts now with just the new interviews.
+    still_active = bool(user.subscription_active_until and user.subscription_active_until > now)
+    if still_active:
+        window_start, current_total = personal_window(user, now)
+        base_time = user.subscription_active_until
+        user.plan_window_start = window_start or now
+        user.plan_interviews_total = (current_total or 0) + plan_info["interviews"]
+    else:
         base_time = now
+        user.plan_window_start = now
+        user.plan_interviews_total = plan_info["interviews"]
 
     user.subscription_plan = plan
     user.subscription_active_until = base_time + timedelta(days=plan_info["days"])
@@ -134,6 +141,7 @@ def _activate_subscription(db: Session, user: User, plan: str, order_id: str, pa
         user_id=user.id,
         plan=plan,
         amount_paise=plan_info["amount_paise"],
+        interviews_granted=plan_info["interviews"],
         currency="INR",
         razorpay_order_id=order_id,
         razorpay_payment_id=payment_id,
@@ -285,6 +293,7 @@ async def payment_history(
                 "plan": t.plan,
                 "plan_label": PLANS.get(t.plan, {}).get("label", t.plan.title()),
                 "amount_paise": t.amount_paise,
+                "interviews_granted": t.interviews_granted if t.interviews_granted is not None else PLANS.get(t.plan, {}).get("interviews"),
                 "currency": t.currency,
                 "razorpay_payment_id": t.razorpay_payment_id,
                 "status": t.status,

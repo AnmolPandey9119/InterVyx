@@ -251,7 +251,7 @@ if (!authToken) window.location.href = '/auth';
               ? `<div style="padding:1.5rem;background:rgba(148,163,184,0.06);border-top:1px solid rgba(148,163,184,0.2)">
                   <div style="color:var(--hv-text-slate);font-weight:700;font-size:1rem;margin-bottom:0.5rem">⚠️ Interview Failed</div>
                   <div style="color:var(--hv-text-muted);font-size:0.9rem;line-height:1.6">${i.failure_reason ? escapeHtml(i.failure_reason) : 'This session could not be completed due to a technical issue.'}</div>
-                  <div style="color:var(--hv-text-muted);font-size:0.82rem;margin-top:0.75rem">This attempt was not your fault — it has NOT been counted against your free interviews.</div>
+                  <div style="color:var(--hv-text-muted);font-size:0.82rem;margin-top:0.75rem">This attempt was not your fault — it has NOT been counted against your interviews.</div>
                 </div>`
               : `${renderGovInfo(i)}${renderFeedback(i.feedback)}${renderQA(i.questions)}`
             }

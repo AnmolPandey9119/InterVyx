@@ -20,7 +20,7 @@ function showSetupErrorGov(msg) {
   setTimeout(() => el.classList.remove('show'), 4000);
 }
 
-// Free-trial quota used up (backend returns 402) — unlike a normal setup
+// Interview quota used up — free trial, plan or organization (backend returns 402) — unlike a normal setup
 // error this doesn't auto-hide after 4s, and it links straight to the
 // Payment & Subscription page instead of just stating the problem.
 function showQuotaExceededError(sector, msg, showPlansLink = true) {
@@ -122,10 +122,12 @@ async function handleInterviewStart(sector) {
       if (res.status === 402) {
         const errorCode = err.detail?.error_code;
         const message = err.detail?.message || err.detail || "You've reached your interview limit.";
-        // "View Plans" only makes sense for someone who doesn't have a paid
-        // plan yet — a paying user hitting the daily cap already has one,
-        // so just show the plain message with no upsell button.
-        showQuotaExceededError(sector, message, /* showPlansLink */ errorCode !== 'daily_limit_exceeded');
+        // Error codes from the backend (models/plans.py): free_quota_exceeded,
+        // plan_quota_exceeded, plan_expired, org_quota_exceeded, org_expired.
+        // Every one of them can be fixed by buying an individual plan, so
+        // "View Plans" is always offered (the message itself says when an
+        // organization admin is the other option).
+        showQuotaExceededError(sector, message, /* showPlansLink */ true);
       } else if (sector === 'private') {
         showSetupError(err.detail?.message || err.detail || 'Could not start interview. Please try again.');
       } else {
