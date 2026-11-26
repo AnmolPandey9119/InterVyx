@@ -2,6 +2,17 @@
 # Authentication Routes
 # File: routes/auth.py
 #
+# Two account types (chosen on the login/signup page):
+#   - Individual    : anyone can sign up with any permanent email.
+#   - Organization  : college/institute students. Signup works ONLY for
+#                     emails the admin saved under that organization
+#                     (admin portal -> Organizations -> Allowed emails).
+#                     The student verifies that email by OTP, sets a
+#                     password and is placed under the college
+#                     automatically. If the organization's max_students
+#                     limit is full, signup is blocked and a request is
+#                     raised in the admin portal until the admin approves.
+#
 # Flow:
 #   1. POST /auth/send-email-otp      -> email an OTP (no account yet)
 #   2. POST /auth/verify-email-otp    -> verify it; marks email as
@@ -15,12 +26,12 @@
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session
-from datetime import timedelta
+from datetime import timedelta, datetime
 import base64
 import logging
 
 import config
-from models.database import get_db, User
+from models.database import get_db, User, Organization, OrganizationEmail
 from models.rate_limiter import is_limited, record_failure, clear, get_client_ip, format_retry_after
 from models.schemas import (
     UserRegister, UserLogin, Token, UserResponse, MessageResponse,
@@ -61,6 +72,72 @@ def get_current_user(
     return user
 
 
+# ============================================================
+# ORGANIZATION SIGNUP HELPERS
+# ============================================================
+ACCOUNT_TYPES = ("individual", "organization")
+
+
+def _clean_account_type(value) -> str:
+    value = (value or "individual").strip().lower()
+    if value not in ACCOUNT_TYPES:
+        raise HTTPException(status_code=400, detail="Invalid account type")
+    return value
+
+
+def _get_org_email_entry(db: Session, email: str):
+    return db.query(OrganizationEmail).filter(OrganizationEmail.email == email).first()
+
+
+def _check_org_signup_allowed(db: Session, email: str) -> OrganizationEmail:
+    """Validates that `email` may sign up as an organization student and
+    returns its whitelist entry. Raises a clear HTTPException otherwise.
+
+    Rules:
+      - the email must have been saved by the admin under an organization
+      - the organization must be enabled
+      - if the organization already has max_students registered students,
+        the signup is blocked and parked as 'pending_approval' (shows up in
+        the admin portal) until the admin approves it.
+    """
+    entry = _get_org_email_entry(db, email)
+    if not entry:
+        raise HTTPException(
+            status_code=403,
+            detail=("This email is not registered under any college/organization. "
+                    "Please ask your college to share your email with InterVyx, "
+                    "or sign up as an Individual."),
+        )
+
+    org = db.query(Organization).filter(Organization.id == entry.organization_id).first()
+    if not org or not org.is_active:
+        raise HTTPException(
+            status_code=403,
+            detail="Your college's InterVyx plan is currently disabled. Please contact your college.",
+        )
+
+    if entry.status == "registered":
+        raise HTTPException(status_code=400, detail="This email is already registered. Please log in instead.")
+
+    if entry.status == "approved":
+        return entry   # admin explicitly approved this seat, limit doesn't apply
+
+    seats_full = org.max_students is not None and len(org.members) >= org.max_students
+    if seats_full:
+        if entry.status != "pending_approval":
+            entry.status = "pending_approval"
+            entry.requested_at = datetime.utcnow()
+            db.commit()
+            logger.info(f"Org signup request parked (limit full): {email} -> org {org.id}")
+        raise HTTPException(
+            status_code=403,
+            detail=(f"{org.name} has reached its student limit ({org.max_students}). "
+                    "Your request has been sent for approval. You can register once it is approved."),
+        )
+
+    return entry
+
+
 def _issue_token(user: User) -> Token:
     token = create_access_token(
         data={"user_id": user.id, "email": user.email},
@@ -79,9 +156,20 @@ async def send_email_otp(payload: SendEmailOTPRequest, db: Session = Depends(get
     if is_disposable_email(email):
         raise HTTPException(status_code=400, detail="Please use a permanent email address, not a temporary/disposable one.")
 
+    account_type = _clean_account_type(payload.account_type)
+
     existing = db.query(User).filter(User.email == email).first()
     if existing and existing.is_verified:
         raise HTTPException(status_code=400, detail="This email is already registered. Please log in instead.")
+
+    if account_type == "organization":
+        # Fail BEFORE sending any OTP if this email isn't allowed / limit is full.
+        _check_org_signup_allowed(db, email)
+    elif _get_org_email_entry(db, email):
+        raise HTTPException(
+            status_code=400,
+            detail="This email belongs to a college/organization. Please use the Organization sign up.",
+        )
 
     allowed, wait_seconds = can_resend(db, email, "register")
     if not allowed:
@@ -119,6 +207,19 @@ async def verify_email_otp(payload: VerifyEmailOTPRequest, db: Session = Depends
 @router.post("/auth/register", response_model=Token)
 async def register(payload: UserRegister, db: Session = Depends(get_db)):
     email = canonicalize_email(payload.email)
+    account_type = _clean_account_type(payload.account_type)
+
+    # Re-check the organization rules BEFORE consuming the OTP flag, so a
+    # blocked student (limit full / not whitelisted) doesn't burn their
+    # verification and can retry after approval.
+    org_entry = None
+    if account_type == "organization":
+        org_entry = _check_org_signup_allowed(db, email)
+    elif _get_org_email_entry(db, email):
+        raise HTTPException(
+            status_code=400,
+            detail="This email belongs to a college/organization. Please use the Organization sign up.",
+        )
 
     if not consume_email_verified(db, email):
         raise HTTPException(
@@ -138,22 +239,31 @@ async def register(payload: UserRegister, db: Session = Depends(get_db)):
         existing.name = payload.name
         existing.password_hash = hash_password(payload.password)
         existing.is_verified = True
-        db.commit()
-        db.refresh(existing)
-        logger.info(f"New user registered: {existing.email}")
-        return _issue_token(existing)
+        user = existing
+    else:
+        user = User(
+            name=payload.name,
+            email=email,
+            password_hash=hash_password(payload.password),
+            is_verified=True,  # email was already verified in step 2
+        )
+        db.add(user)
+        db.flush()   # need user.id for the whitelist entry
 
-    user = User(
-        name=payload.name,
-        email=email,
-        password_hash=hash_password(payload.password),
-        is_verified=True,  # email was already verified in step 2
-    )
-    db.add(user)
+    if org_entry is not None:
+        # Student lands directly under their college — this is what makes
+        # them show up inside that organization in the admin portal.
+        now = datetime.utcnow()
+        user.organization_id = org_entry.organization_id
+        user.organization_joined_at = now
+        org_entry.status = "registered"
+        org_entry.user_id = user.id
+        org_entry.registered_at = now
+
     db.commit()
     db.refresh(user)
 
-    logger.info(f"New user registered: {user.email}")
+    logger.info(f"New {account_type} user registered: {user.email}")
     return _issue_token(user)
 
 
@@ -193,6 +303,21 @@ async def login(payload: UserLogin, request: Request, db: Session = Depends(get_
         # Not a credential failure, so it doesn't count against the limiter —
         # a legitimate user who just hasn't verified yet shouldn't get locked out.
         raise HTTPException(status_code=403, detail="Please verify your email before logging in")
+
+    # Login-tab check (only when the client says which tab was used). Done
+    # AFTER the password check, so it can't be used to discover which
+    # emails exist. It's not a credential failure, so no rate-limit hit.
+    login_type = (payload.account_type or "").strip().lower()
+    if login_type == "individual" and user.organization_id:
+        raise HTTPException(
+            status_code=403,
+            detail="This account belongs to a college/organization. Please use the Organization login."
+        )
+    if login_type == "organization" and not user.organization_id:
+        raise HTTPException(
+            status_code=403,
+            detail="This account is not linked to any college/organization. Please use the Individual login."
+        )
 
     clear(email_key)
     logger.info(f"User logged in: {user.email}")
@@ -336,6 +461,12 @@ async def change_email_request(
     db: Session = Depends(get_db),
 ):
     new_email = canonicalize_email(payload.new_email)
+
+    if current_user.organization_id:
+        raise HTTPException(
+            status_code=403,
+            detail="Your email is managed by your college/organization and can't be changed here. Please contact your college.",
+        )
 
     if is_disposable_email(new_email):
         raise HTTPException(status_code=400, detail="Please use a permanent email address, not a temporary/disposable one.")

@@ -26,8 +26,9 @@ from typing import Optional
 import logging
 
 import config
-from models.database import get_db, User, Interview, InterviewQuestion, Feedback, SiteVisit, Transaction, Organization, to_utc_iso
+from models.database import get_db, User, Interview, InterviewQuestion, Feedback, SiteVisit, Transaction, Organization, OrganizationEmail, to_utc_iso
 from models.plans import get_access, org_state, DEFAULT_ORG_INTERVIEWS_PER_STUDENT
+from models.email_utils import canonicalize_email
 from models.rate_limiter import is_limited, record_failure, clear, get_client_ip, format_retry_after
 from models.auth_utils import (
     hash_password, verify_password, create_access_token, decode_access_token,
@@ -38,6 +39,7 @@ from models.schemas import (
     AdminUserUpdate, AdminInterviewUpdate,
     AdminQuestionUpdate, AdminFeedbackUpdate,
     AdminOrganizationCreate, AdminOrganizationUpdate, AdminAssignStudents, AdminUserOrganization,
+    AdminOrganizationEmails,
 )
 
 logger = logging.getLogger(__name__)
@@ -112,6 +114,7 @@ async def get_stats(db: Session = Depends(get_db), _admin=Depends(get_current_ad
         "total_organizations": db.query(Organization).count(),
         "organization_students": db.query(User).filter(User.organization_id.isnot(None)).count(),
         "individual_users": db.query(User).filter(User.organization_id.is_(None)).count(),
+        "pending_registration_requests": db.query(OrganizationEmail).filter(OrganizationEmail.status == "pending_approval").count(),
         "private_interviews": db.query(Interview).filter(Interview.sector == "private").count(),
         "government_interviews": db.query(Interview).filter(Interview.sector == "government").count(),
         "total_visitors": visit_row.total_visits if visit_row else 0,
@@ -323,6 +326,11 @@ async def delete_user(user_id: int, db: Session = Depends(get_db), _admin=Depend
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
 
+    # A deleted organization student's email goes back to "invited" so they
+    # can sign up again later (their whitelist row must not point at a dead user).
+    db.query(OrganizationEmail).filter(OrganizationEmail.user_id == user.id).update(
+        {"user_id": None, "status": "invited", "registered_at": None}, synchronize_session=False
+    )
     db.delete(user)  # cascades to interviews -> questions/feedback (see relationship() cascade config)
     db.commit()
     logger.info(f"Admin deleted user {user_id}")
@@ -382,11 +390,57 @@ def _org_summary(org: Organization, member_count: int) -> dict:
         "status": status,
         "max_students": org.max_students,
         "student_count": member_count,
+        "allowed_email_count": len(org.allowed_emails),
+        "pending_requests": len([e for e in org.allowed_emails if e.status == "pending_approval"]),
         "contact_name": org.contact_name,
         "contact_email": org.contact_email,
         "notes": org.notes,
         "created_at": to_utc_iso(org.created_at),
     }
+
+
+def _email_row(e: OrganizationEmail) -> dict:
+    return {
+        "id": e.id,
+        "email": e.email,
+        "status": e.status,           # invited | pending_approval | approved | registered
+        "user_id": e.user_id,
+        "requested_at": to_utc_iso(e.requested_at),
+        "approved_at": to_utc_iso(e.approved_at),
+        "registered_at": to_utc_iso(e.registered_at),
+        "created_at": to_utc_iso(e.created_at),
+    }
+
+
+_STATUS_ORDER = {"pending_approval": 0, "approved": 1, "invited": 2, "registered": 3}
+
+
+def _sorted_entries(org: Organization):
+    return sorted(org.allowed_emails, key=lambda e: (_STATUS_ORDER.get(e.status, 9), e.email))
+
+
+def _drop_email_entry_for_user(db: Session, user: User):
+    """When a student leaves an organization their whitelist entry goes too,
+    otherwise the email would stay locked to the old college."""
+    db.query(OrganizationEmail).filter(
+        (OrganizationEmail.user_id == user.id) | (OrganizationEmail.email == user.email)
+    ).delete(synchronize_session=False)
+
+
+def _mark_registered_entry(db: Session, org: Organization, user: User):
+    """Keeps the whitelist in sync when the admin assigns an existing
+    account to an organization by hand."""
+    entry = db.query(OrganizationEmail).filter(OrganizationEmail.email == user.email).first()
+    now = datetime.utcnow()
+    if entry is None:
+        db.add(OrganizationEmail(
+            organization_id=org.id, email=user.email, status="registered",
+            user_id=user.id, registered_at=now,
+        ))
+    elif entry.organization_id == org.id:
+        entry.status = "registered"
+        entry.user_id = user.id
+        entry.registered_at = now
 
 
 @router.get("/admin/organizations")
@@ -456,7 +510,11 @@ async def get_organization(org_id: int, db: Session = Depends(get_db), _admin=De
             "interviews_total": state["total"] if state else 0,
         })
 
-    return {**_org_summary(org, len(students)), "students": student_rows}
+    return {
+        **_org_summary(org, len(students)),
+        "students": student_rows,
+        "allowed_emails": [_email_row(e) for e in _sorted_entries(org)],
+    }
 
 
 @router.put("/admin/organizations/{org_id}")
@@ -583,6 +641,7 @@ async def assign_students(
             )
         user.organization_id = org.id
         user.organization_joined_at = now
+        _mark_registered_entry(db, org, user)
         current_count += 1
         assigned.append(email)
 
@@ -608,6 +667,7 @@ async def remove_student(
         raise HTTPException(status_code=404, detail="Student not found in this organization")
     user.organization_id = None
     user.organization_joined_at = None
+    _drop_email_entry_for_user(db, user)
     db.commit()
     logger.info(f"Admin removed user {user_id} from organization {org_id}")
     return {"message": "Student removed — now an individual user"}
@@ -628,6 +688,7 @@ async def set_user_organization(
     if payload.organization_id is None:
         user.organization_id = None
         user.organization_joined_at = None
+        _drop_email_entry_for_user(db, user)
     else:
         org = db.query(Organization).filter(Organization.id == payload.organization_id).first()
         if not org:
@@ -637,9 +698,185 @@ async def set_user_organization(
                 raise HTTPException(status_code=400, detail=f"Student limit ({org.max_students}) reached for this organization")
             user.organization_id = org.id
             user.organization_joined_at = datetime.utcnow()
+            _mark_registered_entry(db, org, user)
 
     db.commit()
     return {"message": "User updated", "organization_id": user.organization_id}
+
+
+# ============================================================
+# ORGANIZATION ALLOWED EMAILS + REGISTRATION APPROVALS
+#
+# The college sends us its student emails; the admin saves them here under
+# that organization. Only those emails can sign up through the
+# "Organization" tab. The first time a student registers they set their own
+# password and are placed under the college automatically.
+#
+# If the organization's max_students limit is already full, the student's
+# signup is blocked and shows up as a "pending_approval" request. It stays
+# blocked until the admin approves it from here.
+# ============================================================
+def _looks_like_email(e: str) -> bool:
+    if e.count("@") != 1:
+        return False
+    local, domain = e.split("@")
+    return bool(local) and "." in domain and not domain.startswith(".") and not domain.endswith(".") and " " not in e
+
+
+@router.get("/admin/organizations/{org_id}/emails")
+async def list_organization_emails(org_id: int, db: Session = Depends(get_db), _admin=Depends(get_current_admin)):
+    org = db.query(Organization).filter(Organization.id == org_id).first()
+    if not org:
+        raise HTTPException(status_code=404, detail="Organization not found")
+    return [_email_row(e) for e in _sorted_entries(org)]
+
+
+@router.post("/admin/organizations/{org_id}/emails")
+async def add_organization_emails(
+    org_id: int,
+    payload: AdminOrganizationEmails,
+    db: Session = Depends(get_db),
+    _admin=Depends(get_current_admin),
+):
+    """Saves college-provided emails as allowed signups for this organization.
+    The student-limit is NOT checked here — it is enforced when each student
+    actually registers (and that is where approvals come in)."""
+    org = db.query(Organization).filter(Organization.id == org_id).first()
+    if not org:
+        raise HTTPException(status_code=404, detail="Organization not found")
+
+    cleaned = []
+    for raw in payload.emails:
+        e = canonicalize_email(raw)
+        if e and e not in cleaned:
+            cleaned.append(e)
+    if not cleaned:
+        raise HTTPException(status_code=400, detail="Provide at least one email")
+    if len(cleaned) > 2000:
+        raise HTTPException(status_code=400, detail="Add at most 2000 emails at a time")
+
+    added, already_here, in_other_org, invalid, has_account = [], [], [], [], []
+    for email in cleaned:
+        if not _looks_like_email(email):
+            invalid.append(email)
+            continue
+
+        existing_entry = db.query(OrganizationEmail).filter(OrganizationEmail.email == email).first()
+        if existing_entry:
+            if existing_entry.organization_id == org.id:
+                already_here.append(email)
+            else:
+                other = db.query(Organization).filter(Organization.id == existing_entry.organization_id).first()
+                in_other_org.append({"email": email, "organization": other.name if other else None})
+            continue
+
+        if db.query(User).filter(User.email == email).first():
+            # Already has an account — those are attached with "Assign students".
+            has_account.append(email)
+            continue
+
+        db.add(OrganizationEmail(organization_id=org.id, email=email, status="invited"))
+        added.append(email)
+
+    db.commit()
+    logger.info(f"Admin saved {len(added)} allowed emails for organization {org.id}")
+    return {
+        "added": added,
+        "already_in_this_organization": already_here,
+        "in_another_organization": in_other_org,
+        "invalid": invalid,
+        "already_have_account": has_account,
+    }
+
+
+@router.delete("/admin/organizations/{org_id}/emails/{entry_id}")
+async def remove_organization_email(
+    org_id: int,
+    entry_id: int,
+    db: Session = Depends(get_db),
+    _admin=Depends(get_current_admin),
+):
+    entry = db.query(OrganizationEmail).filter(
+        OrganizationEmail.id == entry_id, OrganizationEmail.organization_id == org_id
+    ).first()
+    if not entry:
+        raise HTTPException(status_code=404, detail="Email not found in this organization")
+    if entry.status == "registered":
+        raise HTTPException(
+            status_code=400,
+            detail="This student has already registered. Remove them from the organization's students list instead.",
+        )
+    db.delete(entry)
+    db.commit()
+    return {"message": "Email removed"}
+
+
+@router.get("/admin/registration-requests")
+async def list_registration_requests(db: Session = Depends(get_db), _admin=Depends(get_current_admin)):
+    """Students who tried to register while their organization was full."""
+    rows = (
+        db.query(OrganizationEmail)
+        .filter(OrganizationEmail.status == "pending_approval")
+        .order_by(OrganizationEmail.requested_at.asc())
+        .all()
+    )
+    out = []
+    for e in rows:
+        org = e.organization
+        out.append({
+            **_email_row(e),
+            "organization_id": e.organization_id,
+            "organization_name": org.name if org else None,
+            "max_students": org.max_students if org else None,
+            "student_count": len(org.members) if org else 0,
+        })
+    return out
+
+
+@router.post("/admin/organizations/{org_id}/emails/{entry_id}/approve")
+async def approve_registration_request(
+    org_id: int,
+    entry_id: int,
+    db: Session = Depends(get_db),
+    _admin=Depends(get_current_admin),
+):
+    """Lets ONE blocked student register even though the organization's
+    student limit is full. To make room for many students at once, raise
+    the organization's max_students instead."""
+    entry = db.query(OrganizationEmail).filter(
+        OrganizationEmail.id == entry_id, OrganizationEmail.organization_id == org_id
+    ).first()
+    if not entry:
+        raise HTTPException(status_code=404, detail="Request not found")
+    if entry.status != "pending_approval":
+        raise HTTPException(status_code=400, detail="This email has no pending request")
+    entry.status = "approved"
+    entry.approved_at = datetime.utcnow()
+    db.commit()
+    logger.info(f"Admin approved registration of {entry.email} for organization {org_id}")
+    return {"message": f"{entry.email} can now register", "email": _email_row(entry)}
+
+
+@router.post("/admin/organizations/{org_id}/emails/{entry_id}/reject")
+async def reject_registration_request(
+    org_id: int,
+    entry_id: int,
+    db: Session = Depends(get_db),
+    _admin=Depends(get_current_admin),
+):
+    """Declines a pending request — the email goes back to 'invited' (still
+    allowed, but blocked again while the limit is full)."""
+    entry = db.query(OrganizationEmail).filter(
+        OrganizationEmail.id == entry_id, OrganizationEmail.organization_id == org_id
+    ).first()
+    if not entry:
+        raise HTTPException(status_code=404, detail="Request not found")
+    if entry.status != "pending_approval":
+        raise HTTPException(status_code=400, detail="This email has no pending request")
+    entry.status = "invited"
+    entry.requested_at = None
+    db.commit()
+    return {"message": "Request declined", "email": _email_row(entry)}
 
 
 # ============================================================

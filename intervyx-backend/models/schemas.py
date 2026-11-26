@@ -28,10 +28,14 @@ class UserRegister(BaseModel):
     name: str
     email: EmailStr
     password: str
+    # 'individual' (default) or 'organization' (college/institute signup).
+    account_type: Optional[str] = "individual"
 
 class UserLogin(BaseModel):
     email: EmailStr
     password: str
+    # 'individual' | 'organization'. None = no tab check (older clients).
+    account_type: Optional[str] = None
 
 class UserResponse(BaseModel):
     id: int
@@ -39,6 +43,7 @@ class UserResponse(BaseModel):
     email: str
     is_verified: bool
     profile_picture: Optional[str] = None
+    organization_id: Optional[int] = None
     subscription_plan: Optional[str] = None
     subscription_active_until: Optional[datetime] = None
     created_at: datetime
@@ -91,6 +96,7 @@ class ChangePasswordRequest(BaseModel):
 class SendEmailOTPRequest(BaseModel):
     """Step 1 of signup: send an OTP to an email before the account exists."""
     email: EmailStr
+    account_type: Optional[str] = "individual"   # 'individual' | 'organization'
 
 class VerifyEmailOTPRequest(BaseModel):
     """Step 2 of signup: verify that OTP. On success, the email is marked
@@ -265,3 +271,7 @@ class AdminAssignStudents(BaseModel):
 class AdminUserOrganization(BaseModel):
     """organization_id = null makes the user an individual again."""
     organization_id: Optional[int] = None
+
+class AdminOrganizationEmails(BaseModel):
+    """College-provided student emails to whitelist under an organization."""
+    emails: List[str]

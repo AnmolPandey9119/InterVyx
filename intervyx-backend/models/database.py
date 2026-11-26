@@ -123,6 +123,47 @@ class Organization(Base):
 
     members = relationship("User", back_populates="organization")
 
+    # Emails the college has handed to us. Only these emails can sign up
+    # through the "Organization" tab of the signup form.
+    allowed_emails = relationship(
+        "OrganizationEmail", back_populates="organization", cascade="all, delete-orphan"
+    )
+
+
+# ============================================================
+# ORGANIZATION ALLOWED EMAIL TABLE
+# The college gives us the student emails; the admin saves them here under
+# that organization. Organization signup works ONLY for these emails.
+#
+# status lifecycle:
+#   invited           -> saved by admin, student hasn't registered yet
+#   pending_approval  -> student tried to register but the organization's
+#                        max_students limit was already full. The request
+#                        waits here until the admin approves it.
+#   approved          -> admin approved this one extra seat; the student may
+#                        now register even though the limit is full
+#   registered        -> student registered and is a member of the organization
+#
+# Emails are stored canonicalized (models/email_utils.canonicalize_email) and
+# are globally unique: one email can belong to one organization only.
+# ============================================================
+class OrganizationEmail(Base):
+    __tablename__ = "organization_emails"
+
+    id              = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, index=True)
+    email           = Column(String, unique=True, index=True, nullable=False)
+
+    status          = Column(String, default="invited", nullable=False)
+    user_id         = Column(Integer, ForeignKey("users.id"), nullable=True)
+
+    requested_at    = Column(DateTime, nullable=True)   # when it hit the limit (pending_approval)
+    approved_at     = Column(DateTime, nullable=True)
+    registered_at   = Column(DateTime, nullable=True)
+    created_at      = Column(DateTime, default=datetime.utcnow)
+
+    organization = relationship("Organization", back_populates="allowed_emails")
+
 
 # ============================================================
 # TRANSACTION TABLE
