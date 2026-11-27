@@ -89,7 +89,7 @@ Built by a CSE team:
 
 ## Contact
 
-📧 [hireviewadmin@gmail.com](mailto:hireviewadmin@gmail.com)
+📧 [intervyxadmin@gmail.com](mailto:intervyxadmin@gmail.com)
 
 ## License
 

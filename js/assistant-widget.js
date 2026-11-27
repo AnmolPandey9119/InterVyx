@@ -407,7 +407,7 @@
         if (res.status === 429) {
           renderMessage('error', "You've sent a lot of messages — please wait a bit before trying again.");
         } else {
-          renderMessage('error', "Something went wrong on our end. Please try again, or email hireviewadmin@gmail.com.");
+          renderMessage('error', "Something went wrong on our end. Please try again, or email intervyxadmin@gmail.com.");
         }
         isSending = false;
         sendBtn.disabled = false;
