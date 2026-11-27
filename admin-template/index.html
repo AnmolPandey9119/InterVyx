@@ -894,6 +894,7 @@ function togglePasswordVisibility(inputId, toggleEl) {
         const extend = parseInt($('orgExtendDays').value, 10);
         const payload = { ...common, is_active: $('orgEnabled').checked, reset_quota: $('orgResetQuota').checked };
         if (extend > 0) payload.extend_days = extend;
+        if (!maxStr) payload.unlimited_students = true;   // blank field = remove the cap
         await api('/admin/organizations/' + editingOrgId, { method: 'PUT', body: JSON.stringify(payload) });
         showToast('Organization updated');
         openOrg(editingOrgId);

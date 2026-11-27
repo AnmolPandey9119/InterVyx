@@ -297,6 +297,25 @@ async def login(payload: UserLogin, request: Request, db: Session = Depends(get_
     if not user or not verify_password(payload.password, user.password_hash):
         record_failure(ip_key, window_seconds=900)
         record_failure(email_key, window_seconds=900)
+
+        # Organization tab, no account yet, but the college has saved this
+        # email: tell the student what to do instead of a vague error. This
+        # reveals nothing new — the org signup flow already tells people
+        # whether an email is on a college's list. (Still counted as a
+        # failure above, so it can't be used to probe emails quickly.)
+        if not user and (payload.account_type or "").strip().lower() == "organization":
+            entry = _get_org_email_entry(db, email)
+            if entry and not entry.user_id:
+                if entry.status == "pending_approval":
+                    raise HTTPException(
+                        status_code=403,
+                        detail="Your registration request is waiting for approval. You'll get an email once it's approved.",
+                    )
+                if entry.status in ("invited", "approved"):
+                    raise HTTPException(
+                        status_code=403,
+                        detail="No account yet for this college email. Please use 'Register' to set your password first.",
+                    )
         raise HTTPException(status_code=401, detail="Incorrect email or password")
 
     if not user.is_verified:

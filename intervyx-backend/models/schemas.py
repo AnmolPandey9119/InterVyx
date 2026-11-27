@@ -259,6 +259,7 @@ class AdminOrganizationUpdate(BaseModel):
     extend_days: Optional[int] = None              # OR push the expiry out by N days
     reset_quota: Optional[bool] = None             # True = start a fresh term today (everyone's count restarts)
     max_students: Optional[int] = None
+    unlimited_students: Optional[bool] = None      # True = remove the student cap
     is_active: Optional[bool] = None
     contact_name: Optional[str] = None
     contact_email: Optional[str] = None

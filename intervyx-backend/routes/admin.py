@@ -599,7 +599,9 @@ async def update_organization(
             raise HTTPException(status_code=400, detail="Interviews per student must be at least 1")
         org.interviews_per_student = payload.interviews_per_student
 
-    if payload.max_students is not None:
+    if payload.unlimited_students:
+        org.max_students = None
+    elif payload.max_students is not None:
         if payload.max_students < 1:
             raise HTTPException(status_code=400, detail="Student limit must be at least 1")
         if payload.max_students < len(org.members):
