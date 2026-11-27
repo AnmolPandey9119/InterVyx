@@ -37,6 +37,16 @@ _PURPOSE_COPY = {
         "heading": "Reset your password",
         "body": "Use the code below to reset your Intervyx password. If you didn't request this, you can ignore this email.",
     },
+    "org_portal_setup": {
+        "subject": "Set up your Intervyx organization portal login",
+        "heading": "Verify your organization email",
+        "body": "Use the code below to verify this email and set the password for your Intervyx organization portal, where you can review your students' performance.",
+    },
+    "org_reset_password": {
+        "subject": "Reset your Intervyx organization portal password",
+        "heading": "Reset your password",
+        "body": "Use the code below to reset the password of your Intervyx organization portal. If you didn't request this, you can ignore this email.",
+    },
     "change_email": {
         "subject": "Verify your new email for Intervyx",
         "heading": "Confirm your new email",

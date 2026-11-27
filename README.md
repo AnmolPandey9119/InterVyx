@@ -38,7 +38,7 @@ Intervyx fixes that: an AI interviewer that reads your resume (and the actual jo
 - Organization signup works **only with the email your college shared** with Intervyx; the admin saves those emails under the college in the admin portal. Any other email is rejected on the College tab
 - First time: the student verifies the college email with an OTP, sets their own password, and is **automatically placed under their college** — they show up inside that organization in the admin portal, no manual assignment needed
 - Each college has a **max-students limit**. Once it is full, further students cannot register — their request is parked in the admin portal's *Requests* tab and they can register only after the admin approves it (or raises the limit)
-- In the admin portal each college shows a **batch track-record table** (interviews used/completed, average and best score, integrity flags, last activity) that can be exported as CSV; a college-side admin login is planned for later
+- In the admin portal each college shows a **batch track-record table** (interviews used/completed, average and best score, integrity flags, last activity) that can be exported as CSV
 - Students' interviews are covered by the college's plan (interviews per student + validity); their email is managed by the college and cannot be changed from the profile page
 
 **Beyond Interviews**
@@ -57,6 +57,7 @@ Intervyx fixes that: an AI interviewer that reads your resume (and the actual jo
 - Weekly plan — ₹149 / 7 days / 15 interviews
 - Monthly plan — ₹499 / 30 days / 60 interviews
 - A plan ends when its validity ends or its interviews run out, whichever comes first; buying again while active adds both
+- **Organization portal** (`/org-portal`) — a separate login for the college itself. It works only for the **contact email** the admin saved on that organization. First time: verify that email with an OTP and set a password; after that, log in with email + password (forgot-password is OTP-based too). The college sees its own students' performance (completed interviews, average/best score, integrity, flagged interviews, usage, last activity), can search and sort the table, and can **download a CSV**. It is read-only and shows only that college's students; if the admin changes the contact email, the old email loses access immediately
 - Organization plan — created and managed only from the admin portal: the admin creates the college, sets interviews per student, validity and the max-students limit, and saves the college's student emails. Students then register themselves from the College tab; anyone without an organization is an individual user
 - Secure payments via Razorpay
 

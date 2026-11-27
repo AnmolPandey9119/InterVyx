@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex, nofollow">
+<title>Intervyx Organization Portal</title>
+<link rel="icon" type="image/x-icon" href="/assets/favicon.ico">
+<link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32x32.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  *,*::before,*::after{box-sizing:border-box;margin:0;padding:0;}
+  body{font-family:'Plus Jakarta Sans',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
+       background:linear-gradient(135deg,#061A3E 0%,#0B2A5B 50%,#3A2418 100%);color:#fff;min-height:100vh;}
+  .hidden{display:none !important;}
+  .brand{font-weight:800;font-size:1.05rem;letter-spacing:.2px;}
+  .brand span{color:#F28A4B;}
+
+  /* ---------- AUTH ---------- */
+  .auth-wrap{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:1.5rem;}
+  .card{width:100%;max-width:420px;background:rgba(255,255,255,0.05);backdrop-filter:blur(20px);padding:2.25rem;
+        border-radius:24px;border:1px solid rgba(27,111,201,0.25);box-shadow:0 20px 60px rgba(0,0,0,0.4);}
+  .title{font-size:1.5rem;font-weight:800;margin:0.5rem 0 0.35rem;}
+  .sub{color:rgba(255,255,255,0.6);font-size:0.9rem;margin-bottom:1.5rem;line-height:1.5;}
+  .field{margin-bottom:1rem;}
+  .field label{display:block;font-size:0.82rem;font-weight:600;color:rgba(255,255,255,0.75);margin-bottom:0.4rem;}
+  .field input{width:100%;padding:0.8rem 1rem;background:rgba(255,255,255,0.06);border:2px solid rgba(27,111,201,0.3);
+               border-radius:12px;color:#fff;font-size:0.95rem;font-family:inherit;}
+  .field input:focus{outline:none;border-color:#1B6FC9;box-shadow:0 0 0 4px rgba(27,111,201,0.15);}
+  .hint{font-size:0.76rem;color:rgba(255,255,255,0.5);margin-top:0.35rem;line-height:1.4;}
+  .btn{width:100%;padding:0.85rem 1rem;border:0;border-radius:12px;font:inherit;font-weight:700;font-size:0.95rem;cursor:pointer;
+       background:linear-gradient(135deg,#1B6FC9,#0B2A5B);color:#fff;transition:transform .15s,opacity .2s;}
+  .btn:hover{transform:translateY(-1px);}
+  .btn:disabled{opacity:.55;cursor:not-allowed;transform:none;}
+  .btn.accent{background:linear-gradient(135deg,#F28A4B,#d9692a);}
+  .btn.ghost{background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.18);width:auto;padding:0.6rem 1rem;font-size:0.85rem;}
+  .links{display:flex;justify-content:space-between;gap:1rem;flex-wrap:wrap;margin-top:1.1rem;font-size:0.84rem;}
+  .links a{color:#8FC0FF;cursor:pointer;text-decoration:none;}
+  .links a:hover{text-decoration:underline;}
+  .msg{display:none;font-size:0.85rem;padding:0.65rem 0.85rem;border-radius:10px;margin-bottom:1rem;line-height:1.4;}
+  .msg.err{display:block;background:rgba(239,68,68,0.15);border:1px solid rgba(239,68,68,0.4);color:#FCA5A5;}
+  .msg.ok{display:block;background:rgba(34,197,94,0.14);border:1px solid rgba(34,197,94,0.4);color:#86EFAC;}
+
+  /* ---------- DASHBOARD ---------- */
+  .topbar{display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;padding:1rem 1.5rem;
+          background:rgba(255,255,255,0.04);border-bottom:1px solid rgba(255,255,255,0.08);}
+  .top-right{display:flex;align-items:center;gap:0.75rem;flex-wrap:wrap;}
+  .who{font-size:0.8rem;color:rgba(255,255,255,0.6);}
+  .page{max-width:1200px;margin:0 auto;padding:1.5rem;}
+  .org-head{display:flex;align-items:flex-start;justify-content:space-between;gap:1rem;flex-wrap:wrap;margin-bottom:1.25rem;}
+  .org-head h1{font-size:1.5rem;font-weight:800;}
+  .org-meta{font-size:0.83rem;color:rgba(255,255,255,0.6);margin-top:0.3rem;line-height:1.5;}
+  select{background:rgba(255,255,255,0.08);color:#fff;border:1px solid rgba(255,255,255,0.2);border-radius:10px;padding:0.55rem 0.8rem;font:inherit;font-size:0.9rem;}
+  select option{color:#111;}
+  .pill{display:inline-block;padding:0.15rem 0.6rem;border-radius:99px;font-size:0.72rem;font-weight:700;margin-left:0.5rem;vertical-align:middle;}
+  .pill.active{background:rgba(34,197,94,0.2);color:#86EFAC;}
+  .pill.expired,.pill.disabled{background:rgba(239,68,68,0.2);color:#FCA5A5;}
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:0.85rem;margin-bottom:1.25rem;}
+  .stat{background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.1);border-radius:16px;padding:1rem 1.1rem;}
+  .stat .n{font-size:1.65rem;font-weight:800;}
+  .stat .l{font-size:0.76rem;color:rgba(255,255,255,0.6);margin-top:0.2rem;}
+  .reg-note{font-size:0.82rem;color:rgba(255,255,255,0.65);margin-bottom:1.25rem;line-height:1.6;
+            background:rgba(242,138,75,0.08);border:1px solid rgba(242,138,75,0.25);border-radius:12px;padding:0.75rem 1rem;}
+  .toolbar{display:flex;gap:0.75rem;flex-wrap:wrap;align-items:center;margin-bottom:0.85rem;}
+  .toolbar input{flex:1;min-width:200px;padding:0.65rem 0.9rem;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.2);
+                 border-radius:10px;color:#fff;font:inherit;font-size:0.9rem;}
+  .toolbar input:focus{outline:none;border-color:#1B6FC9;}
+  .table-wrap{overflow-x:auto;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.1);border-radius:16px;}
+  table{width:100%;border-collapse:collapse;font-size:0.86rem;min-width:900px;}
+  th,td{padding:0.75rem 0.9rem;text-align:left;border-bottom:1px solid rgba(255,255,255,0.07);white-space:nowrap;}
+  th{font-size:0.74rem;text-transform:uppercase;letter-spacing:.4px;color:rgba(255,255,255,0.55);cursor:pointer;user-select:none;position:sticky;top:0;background:#0d2146;}
+  th:hover{color:#fff;}
+  th .arr{opacity:.8;margin-left:.25rem;}
+  tr:last-child td{border-bottom:0;}
+  td.num,th.num{text-align:right;}
+  .flag{color:#FCA5A5;font-weight:700;}
+  .muted{color:rgba(255,255,255,0.45);}
+  .empty{padding:2.5rem 1rem;text-align:center;color:rgba(255,255,255,0.55);font-size:0.92rem;line-height:1.6;}
+  .foot{margin-top:1rem;font-size:0.76rem;color:rgba(255,255,255,0.45);line-height:1.5;}
+</style>
+</head>
+<body>
+
+<!-- ============ AUTH ============ -->
+<div id="authView" class="auth-wrap">
+  <div class="card">
+    <div class="brand">Inter<span>vyx</span> · Organization Portal</div>
+
+    <!-- LOGIN -->
+    <div id="loginPanel">
+      <div class="title">Log in</div>
+      <div class="sub">For colleges and organizations. Use the contact email that you gave to Intervyx.</div>
+      <div id="loginMsg" class="msg"></div>
+      <div class="field"><label for="loginEmail">Email</label><input id="loginEmail" type="email" autocomplete="username" placeholder="you@college.edu"></div>
+      <div class="field"><label for="loginPassword">Password</label><input id="loginPassword" type="password" autocomplete="current-password"></div>
+      <button id="loginBtn" class="btn" onclick="doLogin()">Log in</button>
+      <div class="links">
+        <a onclick="openFlow('setup')">First time? Set your password</a>
+        <a onclick="openFlow('forgot')">Forgot password?</a>
+      </div>
+    </div>
+
+    <!-- SETUP / FORGOT (two steps, same layout) -->
+    <div id="flowPanel" class="hidden">
+      <div id="flowTitle" class="title"></div>
+      <div id="flowSub" class="sub"></div>
+      <div id="flowMsg" class="msg"></div>
+
+      <div id="flowStep1">
+        <div class="field"><label for="flowEmail">Organization email</label><input id="flowEmail" type="email" placeholder="you@college.edu"></div>
+        <button id="flowSendBtn" class="btn" onclick="flowSendCode()">Send verification code</button>
+      </div>
+
+      <div id="flowStep2" class="hidden">
+        <div class="field"><label for="flowOtp">Verification code</label><input id="flowOtp" type="text" maxlength="12" autocomplete="one-time-code" placeholder="6-character code" style="text-transform:uppercase;letter-spacing:3px;"></div>
+        <div class="field">
+          <label for="flowPass" id="flowPassLabel">New password</label>
+          <input id="flowPass" type="password" autocomplete="new-password">
+          <div class="hint">At least 8 characters with an uppercase letter, a lowercase letter, a number and a special character.</div>
+        </div>
+        <div class="field"><label for="flowPass2">Confirm password</label><input id="flowPass2" type="password" autocomplete="new-password"></div>
+        <button id="flowDoneBtn" class="btn accent" onclick="flowComplete()">Save password</button>
+        <div class="links"><a onclick="flowSendCode(true)">Resend code</a></div>
+      </div>
+
+      <div class="links"><a onclick="openLogin()">&larr; Back to log in</a></div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ DASHBOARD ============ -->
+<div id="dashView" class="hidden">
+  <div class="topbar">
+    <div class="brand">Inter<span>vyx</span> · Organization Portal</div>
+    <div class="top-right">
+      <span class="who" id="whoEmail"></span>
+      <button class="btn ghost" onclick="logout()">Log out</button>
+    </div>
+  </div>
+
+  <div class="page">
+    <div class="org-head">
+      <div>
+        <h1><span id="orgName"></span><span id="orgStatus" class="pill"></span></h1>
+        <div class="org-meta" id="orgMeta"></div>
+      </div>
+      <div id="orgPickerWrap" class="hidden">
+        <select id="orgPicker" onchange="loadOrg(+this.value)"></select>
+      </div>
+    </div>
+
+    <div class="stats" id="stats"></div>
+    <div class="reg-note" id="regNote"></div>
+
+    <div class="toolbar">
+      <input id="search" type="search" placeholder="Search by name or email…" oninput="renderTable()">
+      <button class="btn ghost" onclick="downloadCsv()" id="csvBtn">&#8681; Download CSV</button>
+    </div>
+
+    <div class="table-wrap"><table>
+      <thead><tr id="thead"></tr></thead>
+      <tbody id="tbody"></tbody>
+    </table></div>
+    <div id="emptyMsg" class="empty hidden"></div>
+
+    <div class="foot">
+      Scores are averages of completed interviews. "Flagged" means an interview was ended for cheating or got a
+      Suspicious / High Risk integrity verdict. Interviews that failed for technical reasons are not counted against a student.
+    </div>
+  </div>
+</div>
+
+<script src="js/config.js"></script>
+<script>
+  const API = (typeof BACKEND_URL !== 'undefined' ? BACKEND_URL : '').replace(/\/$/, '') + '/api/org-portal';
+  const TOKEN_KEY = 'hv_org_token';
+  const $ = id => document.getElementById(id);
+
+  let orgs = [];            // organizations this login manages
+  let currentOrgId = null;
+  let students = [];
+  let sortKey = 'name', sortDir = 1;
+
+  function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+  function getToken(){ try { return localStorage.getItem(TOKEN_KEY); } catch(e){ return null; } }
+  function setToken(t){ try { t ? localStorage.setItem(TOKEN_KEY, t) : localStorage.removeItem(TOKEN_KEY); } catch(e){} }
+
+  async function api(path, opts = {}, auth = true) {
+    const headers = Object.assign({ 'Content-Type': 'application/json' }, opts.headers || {});
+    if (auth) headers['Authorization'] = 'Bearer ' + getToken();
+    let res;
+    try { res = await fetch(API + path, Object.assign({}, opts, { headers })); }
+    catch (e) { throw new Error('Could not reach the server. Check your connection and try again.'); }
+    if (res.status === 401 && auth) { logout(); throw new Error('Session expired. Please log in again.'); }
+    return res;
+  }
+  async function jsonOrThrow(res) {
+    let data = {};
+    try { data = await res.json(); } catch(e) {}
+    if (!res.ok) throw new Error(data.detail ? (typeof data.detail === 'string' ? data.detail : 'Please check the details and try again.') : 'Something went wrong.');
+    return data;
+  }
+  function show(id, text, kind){ const el = $(id); el.className = 'msg ' + kind; el.textContent = text; }
+  function clearMsg(id){ $(id).className = 'msg'; $(id).textContent = ''; }
+
+  /* ---------------- AUTH VIEWS ---------------- */
+  let flowMode = 'setup';
+  function openLogin(){ $('flowPanel').classList.add('hidden'); $('loginPanel').classList.remove('hidden'); clearMsg('loginMsg'); }
+  function openFlow(mode){
+    flowMode = mode;
+    $('loginPanel').classList.add('hidden'); $('flowPanel').classList.remove('hidden');
+    $('flowStep1').classList.remove('hidden'); $('flowStep2').classList.add('hidden');
+    clearMsg('flowMsg');
+    $('flowEmail').value = $('loginEmail').value || '';
+    $('flowOtp').value = ''; $('flowPass').value = ''; $('flowPass2').value = '';
+    if (mode === 'setup') {
+      $('flowTitle').textContent = 'Set your password';
+      $('flowSub').textContent = 'First time here? Verify your organization email with a one-time code, then choose a password.';
+      $('flowPassLabel').textContent = 'Password';
+      $('flowDoneBtn').textContent = 'Save password';
+    } else {
+      $('flowTitle').textContent = 'Reset your password';
+      $('flowSub').textContent = 'We will email a code to your organization email so you can choose a new password.';
+      $('flowPassLabel').textContent = 'New password';
+      $('flowDoneBtn').textContent = 'Reset password';
+    }
+  }
+
+  async function flowSendCode(isResend){
+    const email = $('flowEmail').value.trim();
+    if (!email) return show('flowMsg', 'Please enter your organization email.', 'err');
+    const btn = $('flowSendBtn'); btn.disabled = true;
+    try {
+      const path = flowMode === 'setup' ? '/setup/send-otp' : '/forgot/request';
+      const data = await jsonOrThrow(await api(path, { method: 'POST', body: JSON.stringify({ email }) }, false));
+      show('flowMsg', data.message || 'Code sent.', 'ok');
+      $('flowStep1').classList.add('hidden'); $('flowStep2').classList.remove('hidden');
+      $('flowOtp').focus();
+    } catch (e) { show('flowMsg', e.message, 'err'); }
+    btn.disabled = false;
+  }
+
+  async function flowComplete(){
+    const email = $('flowEmail').value.trim();
+    const otp = $('flowOtp').value.trim();
+    const p1 = $('flowPass').value, p2 = $('flowPass2').value;
+    if (!otp) return show('flowMsg', 'Enter the code from your email.', 'err');
+    if (p1 !== p2) return show('flowMsg', 'The two passwords do not match.', 'err');
+    const btn = $('flowDoneBtn'); btn.disabled = true;
+    try {
+      const path = flowMode === 'setup' ? '/setup/complete' : '/forgot/reset';
+      const body = flowMode === 'setup' ? { email, otp, password: p1 } : { email, otp, new_password: p1 };
+      const data = await jsonOrThrow(await api(path, { method: 'POST', body: JSON.stringify(body) }, false));
+      openLogin();
+      $('loginEmail').value = email; $('loginPassword').value = '';
+      show('loginMsg', data.message || 'Done. Please log in.', 'ok');
+    } catch (e) { show('flowMsg', e.message, 'err'); }
+    btn.disabled = false;
+  }
+
+  async function doLogin(){
+    const email = $('loginEmail').value.trim(), password = $('loginPassword').value;
+    if (!email || !password) return show('loginMsg', 'Enter your email and password.', 'err');
+    const btn = $('loginBtn'); btn.disabled = true;
+    try {
+      const data = await jsonOrThrow(await api('/login', { method: 'POST', body: JSON.stringify({ email, password }) }, false));
+      setToken(data.access_token);
+      await enterDashboard();
+    } catch (e) { show('loginMsg', e.message, 'err'); }
+    btn.disabled = false;
+  }
+
+  function logout(){
+    setToken(null); orgs = []; students = [];
+    $('dashView').classList.add('hidden'); $('authView').classList.remove('hidden');
+    $('loginPassword').value = '';
+    openLogin();
+  }
+
+  /* ---------------- DASHBOARD ---------------- */
+  async function enterDashboard(){
+    const data = await jsonOrThrow(await api('/organizations'));
+    orgs = data.organizations || [];
+    if (!orgs.length) { logout(); throw new Error('No organization is linked to this email.'); }
+    $('whoEmail').textContent = data.email;
+    $('authView').classList.add('hidden'); $('dashView').classList.remove('hidden');
+
+    const picker = $('orgPicker');
+    picker.innerHTML = orgs.map(o => `<option value="${o.id}">${esc(o.name)}</option>`).join('');
+    $('orgPickerWrap').classList.toggle('hidden', orgs.length < 2);
+    await loadOrg(orgs[0].id);
+  }
+
+  const fmtDate = iso => iso ? new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
+
+  async function loadOrg(id){
+    currentOrgId = id; $('orgPicker').value = String(id);
+    $('tbody').innerHTML = '<tr><td colspan="10" class="muted">Loading…</td></tr>';
+    try {
+      const d = await jsonOrThrow(await api('/organizations/' + id + '/students'));
+      const o = d.organization, s = d.summary, r = d.registration;
+      students = d.students || [];
+
+      $('orgName').textContent = o.name;
+      const st = $('orgStatus'); st.textContent = o.status; st.className = 'pill ' + o.status;
+      $('orgMeta').textContent = `Access until ${fmtDate(o.active_until)} · ${o.interviews_per_student} interviews per student` +
+                                 (o.max_students ? ` · Seat limit ${o.max_students}` : '');
+
+      const card = (n, l) => `<div class="stat"><div class="n">${esc(n)}</div><div class="l">${esc(l)}</div></div>`;
+      $('stats').innerHTML =
+        card(s.students_total + (o.max_students ? ' / ' + o.max_students : ''), 'Students registered') +
+        card(s.students_active, 'Students who completed an interview') +
+        card(s.students_not_started, 'Not started yet') +
+        card(s.interviews_completed, 'Interviews completed') +
+        card(s.avg_score == null ? '—' : s.avg_score, 'Average score') +
+        card(s.flagged_students, 'Students with flagged interviews');
+
+      $('regNote').innerHTML =
+        `<b>${r.emails_added}</b> student email(s) added by Intervyx · <b>${r.registered}</b> registered · ` +
+        `<b>${r.not_registered_yet}</b> yet to register` +
+        (r.waiting_for_approval ? ` · <b>${r.waiting_for_approval}</b> waiting for Intervyx approval (seat limit reached)` : '') +
+        `. Students register on the Intervyx login page, using the "College / Organization" tab.`;
+
+      renderHead(); renderTable();
+    } catch (e) {
+      $('tbody').innerHTML = `<tr><td colspan="10" class="flag">${esc(e.message)}</td></tr>`;
+    }
+  }
+
+  const COLS = [
+    { k: 'name', label: 'Student' },
+    { k: 'email', label: 'Email' },
+    { k: 'completed_count', label: 'Completed', num: true },
+    { k: 'avg_score', label: 'Avg score', num: true },
+    { k: 'best_score', label: 'Best', num: true },
+    { k: 'avg_integrity', label: 'Integrity', num: true },
+    { k: 'flagged_count', label: 'Flagged', num: true },
+    { k: 'interviews_used', label: 'Used / allowed', num: true },
+    { k: 'last_interview_at', label: 'Last interview' },
+    { k: 'joined_at', label: 'Joined' },
+  ];
+
+  function renderHead(){
+    $('thead').innerHTML = COLS.map(c =>
+      `<th class="${c.num ? 'num' : ''}" onclick="sortBy('${c.k}')">${esc(c.label)}${sortKey === c.k ? `<span class="arr">${sortDir > 0 ? '▲' : '▼'}</span>` : ''}</th>`
+    ).join('');
+  }
+  function sortBy(k){ sortDir = (sortKey === k) ? -sortDir : 1; sortKey = k; renderHead(); renderTable(); }
+
+  function renderTable(){
+    const q = ($('search').value || '').trim().toLowerCase();
+    let rows = students.filter(s => !q || (s.name || '').toLowerCase().includes(q) || (s.email || '').toLowerCase().includes(q));
+    rows.sort((a, b) => {
+      let x = a[sortKey], y = b[sortKey];
+      if (x == null && y == null) return 0;
+      if (x == null) return 1;          // empty values always last
+      if (y == null) return -1;
+      if (typeof x === 'string') return x.localeCompare(y) * sortDir;
+      return (x - y) * sortDir;
+    });
+
+    const empty = $('emptyMsg');
+    if (!rows.length) {
+      $('tbody').innerHTML = '';
+      empty.classList.remove('hidden');
+      empty.textContent = students.length ? 'No student matches your search.'
+        : 'No students have registered yet. Once students sign up with their college email, they will appear here.';
+      return;
+    }
+    empty.classList.add('hidden');
+    $('tbody').innerHTML = rows.map(s => `<tr>
+      <td>${esc(s.name)}</td>
+      <td class="muted">${esc(s.email)}</td>
+      <td class="num">${s.completed_count}</td>
+      <td class="num">${s.avg_score == null ? '<span class="muted">—</span>' : s.avg_score}</td>
+      <td class="num">${s.best_score == null ? '<span class="muted">—</span>' : s.best_score}</td>
+      <td class="num">${s.avg_integrity == null ? '<span class="muted">—</span>' : s.avg_integrity + '%'}</td>
+      <td class="num">${s.flagged_count ? `<span class="flag">${s.flagged_count}</span>` : '0'}</td>
+      <td class="num">${s.interviews_used} / ${s.interviews_total}</td>
+      <td>${fmtDate(s.last_interview_at)}</td>
+      <td>${fmtDate(s.joined_at)}</td>
+    </tr>`).join('');
+  }
+
+  async function downloadCsv(){
+    if (!currentOrgId) return;
+    const btn = $('csvBtn'); const old = btn.innerHTML; btn.disabled = true; btn.textContent = 'Preparing…';
+    try {
+      const res = await api('/organizations/' + currentOrgId + '/export.csv');
+      if (!res.ok) { await jsonOrThrow(res); }
+      const blob = await res.blob();
+      const m = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') || '');
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob); a.download = m ? m[1] : 'students.csv';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    } catch (e) { alert(e.message); }
+    btn.disabled = false; btn.innerHTML = old;
+  }
+
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Enter') return;
+    if (!$('authView').classList.contains('hidden')) {
+      if (!$('loginPanel').classList.contains('hidden')) doLogin();
+      else if (!$('flowStep1').classList.contains('hidden')) flowSendCode();
+      else flowComplete();
+    }
+  });
+
+  // Resume an existing session
+  if (getToken()) { enterDashboard().catch(() => { /* api() already logged out on 401 */ }); }
+</script>
+</body>
+</html>

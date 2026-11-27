@@ -4,5 +4,6 @@ Disallow: /dashboard
 Disallow: /history
 Disallow: /interview
 Disallow: /admin-template
+Disallow: /org-portal
 
 Sitemap: https://intervyx.vercel.app/sitemap.xml

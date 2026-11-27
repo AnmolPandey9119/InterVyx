@@ -9,7 +9,7 @@ import logging
 
 import config
 from models.database import init_db
-from routes import auth, interviews, admin, visits, payments, assistant, questions, aptitude, coding, analytics, leaderboard
+from routes import auth, interviews, admin, visits, payments, assistant, questions, aptitude, coding, analytics, leaderboard, org_portal
 
 # ============================================================
 # LOGGING
@@ -84,6 +84,7 @@ async def add_security_headers(request, call_next):
 app.include_router(auth.router, prefix="/api", tags=["Auth"])
 app.include_router(interviews.router, prefix="/api", tags=["Interviews"])
 app.include_router(admin.router, prefix="/api", tags=["Admin"])
+app.include_router(org_portal.router, prefix="/api", tags=["Organization Portal"])
 app.include_router(visits.router, prefix="/api", tags=["Visits"])
 app.include_router(payments.router, prefix="/api", tags=["Payments"])
 app.include_router(assistant.router, prefix="/api", tags=["Assistant"])

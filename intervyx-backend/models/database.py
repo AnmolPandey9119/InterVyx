@@ -166,6 +166,26 @@ class OrganizationEmail(Base):
 
 
 # ============================================================
+# ORGANIZATION PORTAL ACCOUNT
+# Login for the college side (org-portal page). The login email is the
+# organization's contact_email that the admin saved in the admin portal.
+# One row per email; the same email can manage several organizations if
+# the admin set it as contact_email on more than one. The password is set
+# by the college itself (OTP-verified), the admin never sees it.
+# If the admin changes an organization's contact_email, the old email
+# simply stops matching and loses access; the new email sets up fresh.
+# ============================================================
+class OrganizationAdmin(Base):
+    __tablename__ = "organization_admins"
+
+    id            = Column(Integer, primary_key=True, index=True)
+    email         = Column(String, unique=True, index=True, nullable=False)   # canonicalized
+    password_hash = Column(String, nullable=False)
+    created_at    = Column(DateTime, default=datetime.utcnow)
+    last_login_at = Column(DateTime, nullable=True)
+
+
+# ============================================================
 # TRANSACTION TABLE
 # One row per successful (signature-verified) Razorpay payment.
 # This is the permanent purchase history — separate from
