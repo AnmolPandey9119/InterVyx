@@ -24,6 +24,8 @@
 #   GET /org-portal/organizations/{id}/students
 #   GET /org-portal/organizations/{id}/export.csv
 #   GET /org-portal/organizations/{id}/students/{user_id}/report   (full detail of ONE student)
+#   GET /org-portal/organizations/{id}/overview      (compiled feedback of ALL students)
+#   GET /org-portal/organizations/{id}/export.xlsx   (all students: summary, students, interviews, coding, aptitude)
 #
 # Student management (org admin adds / removes their own students):
 #   GET    /org-portal/organizations/{id}/emails
@@ -328,9 +330,9 @@ def _portal_summary(org: Organization) -> dict:
 
 
 def _build_report(db: Session, org: Organization) -> dict:
-    rows = []
-    for u in sorted(org.members, key=lambda u: (u.name or "").lower()):
-        rows.append(_student_track_record(u, org_state(db, u)))
+    # Same "since the student joined" window as the student report / overview,
+    # so every number in the portal agrees.
+    rows = [c["record"] for c in _collect(db, org)]
 
     scored = [r["avg_score"] for r in rows if r["avg_score"] is not None]
     summary = {
@@ -690,3 +692,293 @@ async def org_student_report(
         "aptitude": aptitude,
         "coding": coding,
     }
+
+
+
+# ============================================================
+# COMPILED FEEDBACK OF ALL STUDENTS + FULL EXCEL DOWNLOAD
+# Same rule as the single-student report: only activity since each student
+# joined the organization; failed sessions are ignored.
+# ============================================================
+def _collect(db: Session, org: Organization) -> list:
+    """One dict per student with their in-window interviews / aptitude / coding rows."""
+    members = sorted(org.members, key=lambda u: (u.name or "").lower())
+    ids = [u.id for u in members]
+    apt_by, cod_by = {}, {}
+    if ids:
+        for a in db.query(AptitudeAttempt).filter(
+                AptitudeAttempt.user_id.in_(ids), AptitudeAttempt.status == "completed").all():
+            apt_by.setdefault(a.user_id, []).append(a)
+        for c in db.query(CodingAttempt).filter(
+                CodingAttempt.user_id.in_(ids), CodingAttempt.status == "completed").all():
+            cod_by.setdefault(c.user_id, []).append(c)
+
+    out = []
+    for u in members:
+        joined = u.organization_joined_at or org.starts_at
+        since = max(org.starts_at, joined) if org.starts_at and joined else (joined or org.starts_at)
+        ok = lambda dt: since is None or dt is None or dt >= since
+        in_window = sorted(
+            [i for i in u.interviews if i.status != "failed" and ok(i.started_at)],
+            key=lambda i: i.started_at or datetime.min)
+        out.append({
+            "user": u,
+            "record": _student_track_record(u, org_state(db, u), interviews=in_window),
+            "interviews": in_window,
+            "apt": sorted([a for a in apt_by.get(u.id, []) if ok(a.started_at)], key=lambda a: a.started_at or datetime.min),
+            "cod": sorted([c for c in cod_by.get(u.id, []) if ok(c.started_at)], key=lambda c: c.started_at or datetime.min),
+        })
+    return out
+
+
+def _done(interviews):
+    return [i for i in interviews if i.status in ("completed", "cheating_terminated")]
+
+
+def _is_flagged(i: Interview) -> bool:
+    v = (i.feedback.integrity_verdict or "") if i.feedback is not None else ""
+    return i.status == "cheating_terminated" or v in ("Suspicious", "High Risk")
+
+
+def _student_row(c: dict) -> dict:
+    """Per-student numbers used by both the overview and the Excel 'Students' sheet."""
+    done = _done(c["interviews"])
+    fbs = [i.feedback for i in done if i.feedback is not None]
+    apt = [a.score_percent for a in c["apt"] if a.score_percent is not None]
+    cod = [x.score_percent for x in c["cod"] if x.score_percent is not None]
+    return {
+        "id": c["user"].id,
+        "name": c["user"].name,
+        "org_email": c["record"]["org_email"],
+        "email": c["user"].email,
+        "joined_at": c["record"]["joined_at"],
+        "interviews_completed": len(done),
+        "avg_score": _avg([i.overall_score for i in done]),
+        "best_score": max([i.overall_score for i in done if i.overall_score is not None], default=None),
+        "avg_technical": _avg([f.technical_score for f in fbs]),
+        "avg_soft_skills": _avg([f.soft_skills_score for f in fbs]),
+        "avg_integrity": _avg([f.integrity_score for f in fbs], 0),
+        "flagged": len([i for i in done if _is_flagged(i)]),
+        "aptitude_tests": len(apt),
+        "aptitude_avg": _avg(apt),
+        "coding_rounds": len(cod),
+        "coding_avg": _avg(cod),
+        "coding_solved": sum((x.solved_count or 0) for x in c["cod"] if x.score_percent is not None),
+        "interviews_used": c["record"]["interviews_used"],
+        "interviews_total": c["record"]["interviews_total"],
+        "last_interview_at": c["record"]["last_interview_at"],
+    }
+
+
+_BANDS = [("0–39", 0, 40), ("40–59", 40, 60), ("60–79", 60, 80), ("80–100", 80, 101)]
+
+
+def _compile_overview(collected: list) -> dict:
+    rows = [_student_row(c) for c in collected]
+    all_done = [i for c in collected for i in _done(c["interviews"])]
+    fbs = [i.feedback for i in all_done if i.feedback is not None]
+
+    apt = [a for c in collected for a in c["apt"] if a.score_percent is not None]
+    cod = [x for c in collected for x in c["cod"] if x.score_percent is not None]
+
+    scored = [r for r in rows if r["avg_score"] is not None]
+    distribution = [
+        {"band": label, "students": len([r for r in scored if lo <= r["avg_score"] < hi])}
+        for label, lo, hi in _BANDS
+    ]
+    recs = Counter(f.hiring_recommendation.strip() for f in fbs if f.hiring_recommendation and f.hiring_recommendation.strip())
+
+    roles = {}
+    for i in all_done:
+        roles.setdefault(i.role, []).append(i.overall_score)
+    by_role = sorted(
+        [{"role": r, "interviews": len(v), "avg_score": _avg(v)} for r, v in roles.items()],
+        key=lambda x: -x["interviews"])[:6]
+
+    ranked = sorted(scored, key=lambda r: -r["avg_score"])
+    brief = lambda r, why=None: {"id": r["id"], "name": r["name"], "avg_score": r["avg_score"],
+                                 "interviews_completed": r["interviews_completed"], "note": why}
+    attention = []
+    for r in rows:
+        if r["interviews_completed"] == 0:
+            attention.append(brief(r, "Has not completed an interview"))
+        elif r["flagged"]:
+            attention.append(brief(r, f"{r['flagged']} flagged interview(s)"))
+        elif r["avg_score"] is not None and r["avg_score"] < 40:
+            attention.append(brief(r, "Average score below 40"))
+
+    return {
+        "students_total": len(rows),
+        "students_active": len([r for r in rows if r["interviews_completed"] > 0]),
+        "students_not_started": len([r for r in rows if r["interviews_completed"] == 0]),
+        "interviews_completed": len(all_done),
+        "avg_interview_score": _avg([i.overall_score for i in all_done]),
+        "avg_technical": _avg([f.technical_score for f in fbs]),
+        "avg_soft_skills": _avg([f.soft_skills_score for f in fbs]),
+        "avg_confidence": _avg([f.confidence_score for f in fbs]),
+        "avg_engagement": _avg([f.engagement_score for f in fbs]),
+        "avg_integrity": _avg([f.integrity_score for f in fbs], 0),
+        "flagged_students": len([r for r in rows if r["flagged"]]),
+        "aptitude_tests_taken": len(apt),
+        "aptitude_students": len({a.user_id for a in apt}),
+        "aptitude_avg_percent": _avg([a.score_percent for a in apt]),
+        "coding_rounds_taken": len(cod),
+        "coding_students": len({x.user_id for x in cod}),
+        "coding_avg_percent": _avg([x.score_percent for x in cod]),
+        "coding_questions_solved": sum((x.solved_count or 0) for x in cod),
+        "score_distribution": distribution,
+        "recommendations": [{"text": t, "count": n} for t, n in recs.most_common()],
+        "top_strengths": _top([s for f in fbs for s in _loads(f.strengths, [])], 6),
+        "top_areas_to_improve": _top([s for f in fbs for s in _loads(f.areas_to_improve, [])], 6),
+        "by_role": by_role,
+        "top_performers": [brief(r) for r in ranked[:5]],
+        "needs_attention": attention[:15],
+        "needs_attention_total": len(attention),
+    }
+
+
+@router.get("/org-portal/organizations/{org_id}/overview")
+async def org_overview(org_id: int, ctx: dict = Depends(get_current_org_admin), db: Session = Depends(get_db)):
+    org = _own_org(ctx, org_id)
+    return _compile_overview(_collect(db, org))
+
+
+# ---------------- Excel export ----------------
+def _cell(ws, row):
+    """Append a row; text starting with '=' is stored as TEXT so a student
+    named '=HYPERLINK(...)' can never run as a formula."""
+    ws.append(list(row))
+    for c in ws[ws.max_row]:
+        if isinstance(c.value, str) and c.value[:1] in ("=", "+", "-", "@"):
+            c.data_type = "s"
+            c.quotePrefix = True
+
+
+def _dt(d):
+    return d.strftime("%Y-%m-%d %H:%M") if d else None
+
+
+def _iso_short(v):
+    """'2026-11-23T17:24:54+00:00' -> '2026-11-23 17:24' (UTC)."""
+    return v[:16].replace("T", " ") if v else None
+
+
+@router.get("/org-portal/organizations/{org_id}/export.xlsx")
+async def org_export_xlsx(org_id: int, ctx: dict = Depends(get_current_org_admin), db: Session = Depends(get_db)):
+    from openpyxl import Workbook
+    from openpyxl.styles import Font, PatternFill, Alignment
+    from openpyxl.utils import get_column_letter
+
+    org = _own_org(ctx, org_id)
+    collected = _collect(db, org)
+    ov = _compile_overview(collected)
+    rows = [_student_row(c) for c in collected]
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Summary"
+    _cell(ws, ["Organization", org.name])
+    _cell(ws, ["Report generated (UTC)", _dt(datetime.utcnow())])
+    _cell(ws, [])
+    for label, key in [
+        ("Students", "students_total"), ("Students who completed an interview", "students_active"),
+        ("Students not started", "students_not_started"), ("Interviews completed", "interviews_completed"),
+        ("Average interview score", "avg_interview_score"), ("Average technical", "avg_technical"),
+        ("Average soft skills", "avg_soft_skills"), ("Average confidence", "avg_confidence"),
+        ("Average engagement", "avg_engagement"), ("Average integrity %", "avg_integrity"),
+        ("Students with flagged interviews", "flagged_students"),
+        ("Aptitude tests taken", "aptitude_tests_taken"), ("Aptitude average %", "aptitude_avg_percent"),
+        ("Coding rounds taken", "coding_rounds_taken"), ("Coding average %", "coding_avg_percent"),
+        ("Coding questions solved", "coding_questions_solved"),
+    ]:
+        _cell(ws, [label, ov[key]])
+    _cell(ws, [])
+    _cell(ws, ["Score distribution (by student average)", "Students"])
+    for d in ov["score_distribution"]:
+        _cell(ws, [d["band"], d["students"]])
+    _cell(ws, [])
+    _cell(ws, ["Most common strengths", "Times mentioned"])
+    for t in ov["top_strengths"]:
+        _cell(ws, [t["text"], t["count"]])
+    _cell(ws, [])
+    _cell(ws, ["Most common areas to improve", "Times mentioned"])
+    for t in ov["top_areas_to_improve"]:
+        _cell(ws, [t["text"], t["count"]])
+    ws.column_dimensions["A"].width = 44
+    ws.column_dimensions["B"].width = 40
+    ws["A1"].font = Font(bold=True)
+
+    def sheet(title, header, data_rows, widths=None):
+        sh = wb.create_sheet(title)
+        sh.append(header)
+        for c in sh[1]:
+            c.font = Font(bold=True, color="FFFFFF")
+            c.fill = PatternFill("solid", fgColor="0B2A5B")
+            c.alignment = Alignment(wrap_text=True, vertical="center")
+        for r in data_rows:
+            _cell(sh, r)
+        sh.freeze_panes = "A2"
+        for n, h in enumerate(header, 1):
+            sh.column_dimensions[get_column_letter(n)].width = (widths or {}).get(h, max(12, min(34, len(h) + 4)))
+        if data_rows:
+            sh.auto_filter.ref = sh.dimensions
+        return sh
+
+    sheet("Students",
+          ["Name", "Organization email", "Personal email", "Joined (UTC)", "Interviews completed", "Avg interview score",
+           "Best score", "Avg technical", "Avg soft skills", "Avg integrity %", "Flagged interviews",
+           "Aptitude tests", "Aptitude avg %", "Coding rounds", "Coding avg %", "Coding questions solved",
+           "Interviews used", "Interviews allowed", "Last interview (UTC)"],
+          [[r["name"], r["org_email"], r["email"], _iso_short(r["joined_at"]), r["interviews_completed"], r["avg_score"],
+            r["best_score"], r["avg_technical"], r["avg_soft_skills"], r["avg_integrity"], r["flagged"],
+            r["aptitude_tests"], r["aptitude_avg"], r["coding_rounds"], r["coding_avg"], r["coding_solved"],
+            r["interviews_used"], r["interviews_total"], _iso_short(r["last_interview_at"])] for r in rows],
+          {"Name": 26, "Organization email": 30, "Personal email": 30, "Joined (UTC)": 20, "Last interview (UTC)": 20})
+
+    iv_rows, apt_rows, cod_rows = [], [], []
+    for c in collected:
+        name, em = c["user"].name, c["record"]["org_email"]
+        for i in c["interviews"]:
+            if i.status not in ("completed", "cheating_terminated"):
+                continue
+            f = i.feedback
+            iv_rows.append([
+                name, em, _dt(i.started_at), i.role, i.difficulty, i.interview_round, i.status, i.overall_score,
+                f.technical_score if f else None, f.soft_skills_score if f else None,
+                f.confidence_score if f else None, f.engagement_score if f else None, f.eye_contact_score if f else None,
+                f.integrity_score if f else None, f.integrity_verdict if f else None,
+                f.tab_switches if f else None, f.window_switches if f else None,
+                f.hiring_recommendation if f else None, f.summary if f else None,
+                "; ".join(_loads(f.strengths, [])) if f else None,
+                "; ".join(_loads(f.areas_to_improve, [])) if f else None,
+                f.next_steps if f else None,
+            ])
+        for a in c["apt"]:
+            apt_rows.append([name, em, _dt(a.started_at), a.topic or "Mixed", a.difficulty or "Mixed",
+                             a.total_questions, a.correct_count, a.score_percent, a.time_taken_seconds])
+        for x in c["cod"]:
+            cod_rows.append([name, em, _dt(x.started_at), x.topic or "Mixed", x.difficulty or "Mixed",
+                             x.total_questions, x.solved_count, x.score_percent, x.time_taken_seconds])
+
+    sheet("Interviews",
+          ["Student", "Organization email", "Date (UTC)", "Role", "Difficulty", "Round", "Status", "Overall score",
+           "Technical", "Soft skills", "Confidence", "Engagement", "Eye contact", "Integrity %", "Integrity verdict",
+           "Tab switches", "Window switches", "Hiring recommendation", "Summary", "Strengths", "Areas to improve", "Next steps"],
+          iv_rows, {"Student": 24, "Organization email": 30, "Date (UTC)": 18, "Summary": 60, "Strengths": 40,
+                    "Areas to improve": 40, "Next steps": 40, "Role": 22})
+    sheet("Aptitude tests",
+          ["Student", "Organization email", "Date (UTC)", "Topic", "Difficulty", "Questions", "Correct", "Score %", "Time (sec)"],
+          apt_rows, {"Student": 24, "Organization email": 30, "Date (UTC)": 18})
+    sheet("Coding rounds",
+          ["Student", "Organization email", "Date (UTC)", "Topic", "Difficulty", "Questions", "Solved", "Score %", "Time (sec)"],
+          cod_rows, {"Student": 24, "Organization email": 30, "Date (UTC)": 18})
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    safe_name = re.sub(r"[^A-Za-z0-9_-]+", "_", org.name).strip("_") or "organization"
+    filename = f"{safe_name}_full_report_{datetime.utcnow():%Y-%m-%d}.xlsx"
+    return Response(
+        content=buf.getvalue(),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )

@@ -462,13 +462,13 @@ def _mark_registered_entry(db: Session, org: Organization, user: User):
         entry.registered_at = now
 
 
-def _student_track_record(u: User, state) -> dict:
+def _student_track_record(u: User, state, interviews=None) -> dict:
     """One student's track record for the organization review table.
     Only finished interviews with a score count towards averages; 'failed'
     sessions (tab closed, network drop...) are not the student's fault and
     are ignored. An interview is 'flagged' when it was terminated for
     cheating or its integrity verdict is Suspicious / High Risk."""
-    valid = [i for i in u.interviews if i.status != "failed"]
+    valid = [i for i in (u.interviews if interviews is None else interviews) if i.status != "failed"]
     done = [i for i in valid if i.status in ("completed", "cheating_terminated")]
     scores = [i.overall_score for i in done if i.overall_score is not None]
     integ = [i.feedback.integrity_score for i in done

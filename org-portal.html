@@ -113,6 +113,19 @@
   .qa b{color:#8FC0FF;font-weight:600;}
   pre.code{background:#06142d;border-radius:8px;padding:0.7rem;overflow-x:auto;font-size:0.78rem;line-height:1.45;max-height:320px;margin-top:0.4rem;}
   .ok{color:#86EFAC;font-weight:700;} .bad{color:#FCA5A5;font-weight:700;}
+  .ov-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:1rem;margin-top:0.9rem;}
+  .ov-card{background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.1);border-radius:14px;padding:0.9rem 1rem;}
+  .ov-card h3{font-size:0.78rem;text-transform:uppercase;letter-spacing:.5px;color:rgba(255,255,255,0.55);margin-bottom:0.6rem;}
+  .bar-row{display:flex;align-items:center;gap:0.6rem;font-size:0.82rem;margin:0.35rem 0;}
+  .bar-row .lbl{width:92px;flex:none;color:rgba(255,255,255,0.75);}
+  .bar-row .track{display:block;flex:1;height:9px;background:rgba(255,255,255,0.08);border-radius:99px;overflow:hidden;}
+  .bar-row .fill{display:block;height:100%;background:linear-gradient(90deg,#1B6FC9,#F28A4B);border-radius:99px;}
+  .bar-row .val{width:44px;text-align:right;font-weight:700;}
+  .ov-list{list-style:none;font-size:0.84rem;line-height:1.5;}
+  .ov-list li{display:flex;justify-content:space-between;gap:0.6rem;padding:0.2rem 0;border-bottom:1px solid rgba(255,255,255,0.06);}
+  .ov-list li:last-child{border-bottom:0;}
+  .ov-list .c{color:rgba(255,255,255,0.5);flex:none;}
+  .ov-list button.name-link{font-size:0.84rem;}
   .foot{margin-top:1rem;font-size:0.76rem;color:rgba(255,255,255,0.45);line-height:1.5;}
 </style>
 </head>
@@ -201,9 +214,15 @@
       </div>
     </div>
 
+    <details class="panel" id="overviewPanel" open>
+      <summary style="cursor:pointer;font-weight:800;font-size:1rem;">Overall feedback &mdash; all students</summary>
+      <div id="overviewBody" class="muted" style="margin-top:0.8rem;">Loading&hellip;</div>
+    </details>
+
     <div class="toolbar">
       <input id="search" type="search" placeholder="Search by name or email…" oninput="renderTable()">
-      <button class="btn ghost" onclick="downloadCsv()" id="csvBtn">&#8681; Download CSV</button>
+      <button class="btn ghost" onclick="downloadFile('export.xlsx', 'xlsxBtn')" id="xlsxBtn" title="Summary, students, interviews, coding and aptitude in one Excel file">&#8681; Download Excel (full)</button>
+      <button class="btn ghost" onclick="downloadFile('export.csv', 'csvBtn')" id="csvBtn">&#8681; Download CSV</button>
     </div>
 
     <div class="table-wrap"><table>
@@ -378,13 +397,14 @@
         card(s.flagged_students, 'Students with flagged interviews');
 
       $('regNote').innerHTML =
-        `<b>${r.emails_added}</b> student email(s) added by Intervyx · <b>${r.registered}</b> registered · ` +
+        `<b>${r.emails_added}</b> student email(s) added · <b>${r.registered}</b> registered · ` +
         `<b>${r.not_registered_yet}</b> yet to register` +
         (r.waiting_for_approval ? ` · <b>${r.waiting_for_approval}</b> waiting for Intervyx approval (seat limit reached)` : '') +
         `. Students register on the Intervyx login page, using the "College / Organization" tab.`;
 
       renderHead(); renderTable();
       await loadEmails();
+      loadOverview();
     } catch (e) {
       $('tbody').innerHTML = `<tr><td colspan="12" class="flag">${esc(e.message)}</td></tr>`;
     }
@@ -541,6 +561,50 @@
       `</div></details>`).join('');
   }
 
+  /* ---------------- OVERALL FEEDBACK (ALL STUDENTS) ---------------- */
+  async function loadOverview(){
+    const box = $('overviewBody'); box.className = 'muted'; box.textContent = 'Loading…';
+    const forOrg = currentOrgId;
+    try {
+      const o = await jsonOrThrow(await api('/organizations/' + forOrg + '/overview'));
+      if (forOrg !== currentOrgId) return;      // user switched organization meanwhile
+      box.className = ''; box.innerHTML = renderOverview(o);
+    } catch (e) { box.className = 'flag'; box.textContent = e.message; }
+  }
+
+  function bar(label, value, max = 100, suffix = ''){
+    const pct = value == null ? 0 : Math.max(0, Math.min(100, value / max * 100));
+    return `<div class="bar-row"><span class="lbl">${esc(label)}</span><span class="track"><span class="fill" style="width:${pct}%"></span></span><span class="val">${value == null ? '—' : esc(value) + suffix}</span></div>`;
+  }
+  const countList = (a, empty = 'Nothing yet') => a && a.length
+    ? '<ul class="ov-list">' + a.map(x => `<li><span>${esc(x.text)}</span><span class="c">×${x.count}</span></li>`).join('') + '</ul>'
+    : `<div class="muted">${empty}</div>`;
+  const studentList = (a, empty) => a && a.length
+    ? '<ul class="ov-list">' + a.map(x => `<li><span><button class="name-link" onclick="openStudent(${x.id})">${esc(x.name)}</button>${x.note ? ` <span class="muted">· ${esc(x.note)}</span>` : ''}</span><span class="c">${x.avg_score == null ? '—' : x.avg_score}</span></li>`).join('') + '</ul>'
+    : `<div class="muted">${empty}</div>`;
+
+  function renderOverview(o){
+    if (!o.students_total) return '<div class="muted">No students have registered yet.</div>';
+    const maxBand = Math.max(1, ...o.score_distribution.map(d => d.students));
+    const dist = o.score_distribution.map(d => bar(d.band, d.students, maxBand)).join('');
+    return `<div class="ov-grid">
+      <div class="ov-card"><h3>Average scores (interviews)</h3>
+        ${bar('Overall', o.avg_interview_score)}${bar('Technical', o.avg_technical)}${bar('Soft skills', o.avg_soft_skills)}
+        ${bar('Confidence', o.avg_confidence)}${bar('Engagement', o.avg_engagement)}${bar('Integrity', o.avg_integrity, 100, '%')}</div>
+      <div class="ov-card"><h3>Tests</h3>
+        ${bar('Aptitude', o.aptitude_avg_percent, 100, '%')}<div class="hint" style="margin:-0.1rem 0 0.5rem 0;">${o.aptitude_tests_taken} test(s) by ${o.aptitude_students} student(s)</div>
+        ${bar('Coding', o.coding_avg_percent, 100, '%')}<div class="hint" style="margin:-0.1rem 0 0;">${o.coding_rounds_taken} round(s) by ${o.coding_students} student(s) · ${o.coding_questions_solved} question(s) solved</div></div>
+      <div class="ov-card"><h3>Students by average interview score</h3>${dist}</div>
+      <div class="ov-card"><h3>Hiring recommendations</h3>${countList(o.recommendations, 'No interview reports yet')}</div>
+      <div class="ov-card"><h3>Common strengths</h3>${countList(o.top_strengths)}</div>
+      <div class="ov-card"><h3>Common areas to improve</h3>${countList(o.top_areas_to_improve)}</div>
+      <div class="ov-card"><h3>Interviews by role</h3>${o.by_role.length ? '<ul class="ov-list">' + o.by_role.map(r => `<li><span>${esc(r.role)}</span><span class="c">${r.interviews} · avg ${r.avg_score == null ? '—' : r.avg_score}</span></li>`).join('') + '</ul>' : '<div class="muted">Nothing yet</div>'}</div>
+      <div class="ov-card"><h3>Top performers</h3>${studentList(o.top_performers, 'No scored interviews yet')}</div>
+      <div class="ov-card"><h3>Needs attention (${o.needs_attention_total})</h3>${studentList(o.needs_attention, 'Everyone is on track')}</div>
+    </div>
+    <div class="foot">Compiled from activity since each student joined. Failed sessions are not counted. Click a student's name for their full report.</div>`;
+  }
+
   /* ---------------- MANAGE STUDENTS ---------------- */
   async function loadEmails(){
     try {
@@ -589,16 +653,16 @@
     } catch (e) { alert(e.message); }
   }
 
-  async function downloadCsv(){
+  async function downloadFile(file, btnId){
     if (!currentOrgId) return;
-    const btn = $('csvBtn'); const old = btn.innerHTML; btn.disabled = true; btn.textContent = 'Preparing…';
+    const btn = $(btnId); const old = btn.innerHTML; btn.disabled = true; btn.textContent = 'Preparing…';
     try {
-      const res = await api('/organizations/' + currentOrgId + '/export.csv');
+      const res = await api('/organizations/' + currentOrgId + '/' + file);
       if (!res.ok) { await jsonOrThrow(res); }
       const blob = await res.blob();
       const m = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') || '');
       const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob); a.download = m ? m[1] : 'students.csv';
+      a.href = URL.createObjectURL(blob); a.download = m ? m[1] : file;
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     } catch (e) { alert(e.message); }
