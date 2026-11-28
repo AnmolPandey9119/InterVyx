@@ -147,6 +147,40 @@ def _issue_token(user: User) -> Token:
 
 
 # ============================================================
+# ORGANIZATION SIGNUP: org name + org email + personal email
+#   - org email must be on the admin's allowed list (and its org enabled)
+#   - org name must match that email's organization
+#   - the student's PERSONAL email gets the OTP and becomes the login
+# ============================================================
+def _norm_name(s) -> str:
+    return " ".join((s or "").split()).lower()
+
+
+def _resolve_org_signup(db: Session, personal_email: str, org_name, org_email_raw) -> OrganizationEmail:
+    if not (org_name or "").strip() or not (org_email_raw or "").strip():
+        raise HTTPException(status_code=400, detail="Please enter your organization name and organization email.")
+
+    org_email = canonicalize_email(org_email_raw)
+    entry = _check_org_signup_allowed(db, org_email)
+
+    org = db.query(Organization).filter(Organization.id == entry.organization_id).first()
+    if _norm_name(org_name) != _norm_name(org.name):
+        raise HTTPException(
+            status_code=400,
+            detail="The organization name doesn't match the one registered for this organization email. Please check and try again.",
+        )
+
+    # The personal email must not itself be some college's allowed email
+    # (other than the org email entered), or it would be tangled up with that college.
+    if personal_email != org_email and _get_org_email_entry(db, personal_email):
+        raise HTTPException(
+            status_code=400,
+            detail="Please use your personal email here (not a college email) in the Personal email field.",
+        )
+    return entry
+
+
+# ============================================================
 # STEP 1: SEND EMAIL OTP  (before account exists)
 # ============================================================
 @router.post("/auth/send-email-otp", response_model=MessageResponse)
@@ -163,8 +197,9 @@ async def send_email_otp(payload: SendEmailOTPRequest, db: Session = Depends(get
         raise HTTPException(status_code=400, detail="This email is already registered. Please log in instead.")
 
     if account_type == "organization":
-        # Fail BEFORE sending any OTP if this email isn't allowed / limit is full.
-        _check_org_signup_allowed(db, email)
+        # Fail BEFORE sending any OTP if the org email isn't allowed / limit is full
+        # / org name doesn't match. The OTP itself goes to the personal email.
+        _resolve_org_signup(db, email, payload.org_name, payload.org_email)
     elif _get_org_email_entry(db, email):
         raise HTTPException(
             status_code=400,
@@ -214,7 +249,7 @@ async def register(payload: UserRegister, db: Session = Depends(get_db)):
     # verification and can retry after approval.
     org_entry = None
     if account_type == "organization":
-        org_entry = _check_org_signup_allowed(db, email)
+        org_entry = _resolve_org_signup(db, email, payload.org_name, payload.org_email)
     elif _get_org_email_entry(db, email):
         raise HTTPException(
             status_code=400,
@@ -256,6 +291,7 @@ async def register(payload: UserRegister, db: Session = Depends(get_db)):
         now = datetime.utcnow()
         user.organization_id = org_entry.organization_id
         user.organization_joined_at = now
+        user.org_email = org_entry.email
         org_entry.status = "registered"
         org_entry.user_id = user.id
         org_entry.registered_at = now

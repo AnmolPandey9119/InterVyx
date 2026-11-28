@@ -483,6 +483,7 @@ def _student_track_record(u: User, state) -> dict:
         "id": u.id,
         "name": u.name,
         "email": u.email,
+        "org_email": u.org_email or u.email,
         "is_verified": u.is_verified,
         "joined_at": to_utc_iso(u.organization_joined_at),
         "interview_count": len(valid),
@@ -782,30 +783,11 @@ def _looks_like_email(e: str) -> bool:
     return bool(local) and "." in domain and not domain.startswith(".") and not domain.endswith(".") and " " not in e
 
 
-@router.get("/admin/organizations/{org_id}/emails")
-async def list_organization_emails(org_id: int, db: Session = Depends(get_db), _admin=Depends(get_current_admin)):
-    org = db.query(Organization).filter(Organization.id == org_id).first()
-    if not org:
-        raise HTTPException(status_code=404, detail="Organization not found")
-    return [_email_row(e) for e in _sorted_entries(org)]
-
-
-@router.post("/admin/organizations/{org_id}/emails")
-async def add_organization_emails(
-    org_id: int,
-    payload: AdminOrganizationEmails,
-    db: Session = Depends(get_db),
-    _admin=Depends(get_current_admin),
-):
-    """Saves college-provided emails as allowed signups for this organization.
-    The student-limit is NOT checked here — it is enforced when each student
-    actually registers (and that is where approvals come in)."""
-    org = db.query(Organization).filter(Organization.id == org_id).first()
-    if not org:
-        raise HTTPException(status_code=404, detail="Organization not found")
-
+def _save_allowed_emails(db: Session, org: Organization, raw_emails: list) -> dict:
+    """Shared by the admin portal and the organization portal: saves emails as
+    allowed signups for `org`. Raises 400 on empty / oversized input."""
     cleaned = []
-    for raw in payload.emails:
+    for raw in raw_emails:
         e = canonicalize_email(raw)
         if e and e not in cleaned:
             cleaned.append(e)
@@ -838,7 +820,6 @@ async def add_organization_emails(
         added.append(email)
 
     db.commit()
-    logger.info(f"Admin saved {len(added)} allowed emails for organization {org.id}")
     return {
         "added": added,
         "already_in_this_organization": already_here,
@@ -846,6 +827,33 @@ async def add_organization_emails(
         "invalid": invalid,
         "already_have_account": has_account,
     }
+
+
+@router.get("/admin/organizations/{org_id}/emails")
+async def list_organization_emails(org_id: int, db: Session = Depends(get_db), _admin=Depends(get_current_admin)):
+    org = db.query(Organization).filter(Organization.id == org_id).first()
+    if not org:
+        raise HTTPException(status_code=404, detail="Organization not found")
+    return [_email_row(e) for e in _sorted_entries(org)]
+
+
+@router.post("/admin/organizations/{org_id}/emails")
+async def add_organization_emails(
+    org_id: int,
+    payload: AdminOrganizationEmails,
+    db: Session = Depends(get_db),
+    _admin=Depends(get_current_admin),
+):
+    """Saves college-provided emails as allowed signups for this organization.
+    The student-limit is NOT checked here — it is enforced when each student
+    actually registers (and that is where approvals come in)."""
+    org = db.query(Organization).filter(Organization.id == org_id).first()
+    if not org:
+        raise HTTPException(status_code=404, detail="Organization not found")
+
+    result = _save_allowed_emails(db, org, payload.emails)
+    logger.info(f"Admin saved {len(result['added'])} allowed emails for organization {org.id}")
+    return result
 
 
 @router.delete("/admin/organizations/{org_id}/emails/{entry_id}")

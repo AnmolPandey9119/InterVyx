@@ -80,6 +80,8 @@
     :root[data-theme="dark"] .acct-tab.active { background:#F28A4B; color:#0B1220; }
     .acct-note { display:none; font-size:0.82rem; line-height:1.45; padding:0.7rem 0.85rem; margin:-0.4rem 0 1.1rem; border-radius:10px; background:rgba(242,138,75,0.1); border:1px solid rgba(242,138,75,0.3); color:var(--hv-text); }
     body.acct-org .acct-note { display:block; }
+    .org-only { display:none; }
+    body.acct-org .org-only { display:block; }
     body.acct-org .free-badge { display:none; }
   </style>
   <meta name="theme-color" content="#0B2A5B">
@@ -111,7 +113,7 @@
               <h2 class="auth-title">Welcome back</h2>
               <p class="auth-subtitle" id="loginSubtitle">Log in to continue your interview practice</p>
               <div class="form-group">
-                <label class="form-label" for="loginEmail">Email<span class="required-mark">*</span></label>
+                <label class="form-label" for="loginEmail" id="loginEmailLabel">Email<span class="required-mark">*</span></label>
                 <input type="email" id="loginEmail" class="form-input" placeholder="you@email.com">
               </div>
               <div class="form-group">
@@ -153,7 +155,7 @@
               <h2 class="auth-title">Create your account</h2>
               <p class="auth-subtitle" id="signupSubtitle">Start practicing for your dream job today</p>
               <div class="acct-note" id="signupOrgNote">
-                🏫 <strong>College students:</strong> register with the same email your college shared with InterVyx. Verify it with an OTP, set your password, and you'll be added to your college automatically. Emails not shared by your college can't register here.<br>
+                🏫 <strong>College students:</strong> enter your organization name and the college email your college shared with InterVyx. Then verify your <em>personal</em> email with an OTP and set your password. You'll be added to your college automatically, and you'll log in with your personal email. Emails not shared by your college can't register here.<br>
                 <span style="opacity:.85">College / organization admin? <a href="/org-portal" style="color:#F28A4B;font-weight:600">Open the organization portal</a> to view your students' performance.</span>
               </div>
 
@@ -162,8 +164,18 @@
                 <input type="text" id="signupName" class="form-input" placeholder="Your full name">
               </div>
 
+              <div class="form-group org-only">
+                <label class="form-label" for="signupOrgName">Organization name<span class="required-mark">*</span></label>
+                <input type="text" id="signupOrgName" class="form-input" placeholder="Your college / organization name" autocomplete="organization">
+              </div>
+              <div class="form-group org-only">
+                <label class="form-label" for="signupOrgEmail">Organization email<span class="required-mark">*</span></label>
+                <input type="email" id="signupOrgEmail" class="form-input" placeholder="your.name@college.edu" autocomplete="off">
+                <div style="font-size:0.76rem;color:var(--hv-text-muted);margin-top:0.3rem">The email your college shared with InterVyx.</div>
+              </div>
+
               <div class="form-group">
-                <label class="form-label" for="signupEmail">Email<span class="required-mark">*</span></label>
+                <label class="form-label" for="signupEmail" id="signupEmailLabel">Email<span class="required-mark">*</span></label>
                 <div style="display:flex;gap:0.5rem;align-items:center">
                   <input type="email" id="signupEmail" class="form-input" placeholder="you@email.com" oninput="onSignupEmailChanged()" style="flex:1">
                   <button type="button" id="sendOtpBtn" class="secondary-btn" style="white-space:nowrap;padding:0.9rem 1.1rem" onclick="handleSendEmailOtp()">Send OTP</button>

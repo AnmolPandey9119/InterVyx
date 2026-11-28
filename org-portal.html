@@ -77,6 +77,42 @@
   .flag{color:#FCA5A5;font-weight:700;}
   .muted{color:rgba(255,255,255,0.45);}
   .empty{padding:2.5rem 1rem;text-align:center;color:rgba(255,255,255,0.55);font-size:0.92rem;line-height:1.6;}
+  .panel{background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.1);border-radius:16px;padding:1.1rem 1.2rem;margin-bottom:1.25rem;}
+  .panel h2{font-size:1rem;font-weight:800;margin-bottom:0.25rem;}
+  .panel textarea{width:100%;min-height:90px;margin-top:0.7rem;padding:0.7rem 0.9rem;background:rgba(255,255,255,0.06);
+                  border:1px solid rgba(255,255,255,0.2);border-radius:10px;color:#fff;font:inherit;font-size:0.88rem;resize:vertical;}
+  .panel textarea:focus{outline:none;border-color:#1B6FC9;}
+  .panel .row{display:flex;gap:0.75rem;align-items:center;flex-wrap:wrap;margin-top:0.7rem;}
+  .panel .msg{margin:0.7rem 0 0;}
+  .chips{display:flex;flex-wrap:wrap;gap:0.45rem;margin-top:0.85rem;}
+  .chip{display:inline-flex;align-items:center;gap:0.45rem;padding:0.3rem 0.4rem 0.3rem 0.7rem;border-radius:99px;font-size:0.78rem;
+        background:rgba(255,255,255,0.07);border:1px solid rgba(255,255,255,0.15);}
+  .chip.pending_approval{border-color:rgba(242,138,75,0.5);}
+  .chip small{color:rgba(255,255,255,0.5);font-size:0.7rem;}
+  .chip button,.rm-btn{background:rgba(239,68,68,0.18);color:#FCA5A5;border:0;border-radius:99px;cursor:pointer;font:inherit;font-size:0.74rem;font-weight:700;padding:0.2rem 0.6rem;}
+  .chip button:hover,.rm-btn:hover{background:rgba(239,68,68,0.35);}
+  .name-link{color:#8FC0FF;cursor:pointer;font-weight:600;background:none;border:0;font:inherit;padding:0;text-align:left;}
+  .name-link:hover{text-decoration:underline;}
+  .modal-bg{position:fixed;inset:0;background:rgba(0,0,0,0.65);z-index:50;display:flex;justify-content:flex-end;}
+  .drawer{width:min(860px,100%);height:100%;overflow-y:auto;background:#0b1f44;border-left:1px solid rgba(255,255,255,0.15);padding:1.25rem 1.4rem 3rem;}
+  .drawer-head{display:flex;justify-content:space-between;gap:1rem;align-items:flex-start;margin-bottom:1rem;}
+  .drawer-head h2{font-size:1.25rem;font-weight:800;}
+  .tabs{display:flex;gap:0.4rem;flex-wrap:wrap;margin-bottom:1rem;border-bottom:1px solid rgba(255,255,255,0.1);padding-bottom:0.6rem;}
+  .tab{background:rgba(255,255,255,0.06);border:0;color:rgba(255,255,255,0.7);padding:0.45rem 0.9rem;border-radius:99px;font:inherit;font-size:0.84rem;font-weight:600;cursor:pointer;}
+  .tab.on{background:#F28A4B;color:#1a0f08;}
+  .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:0.7rem;margin-bottom:1rem;}
+  .kv{background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.1);border-radius:12px;padding:0.7rem 0.85rem;}
+  .kv .n{font-size:1.25rem;font-weight:800;} .kv .l{font-size:0.72rem;color:rgba(255,255,255,0.55);margin-top:0.15rem;}
+  .sec{margin:1.1rem 0 0.4rem;font-size:0.8rem;text-transform:uppercase;letter-spacing:.5px;color:rgba(255,255,255,0.55);font-weight:700;}
+  .item{background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.1);border-radius:12px;margin-bottom:0.6rem;}
+  .item > summary{cursor:pointer;padding:0.7rem 0.9rem;font-size:0.88rem;display:flex;gap:0.6rem;justify-content:space-between;flex-wrap:wrap;list-style:none;}
+  .item > summary::-webkit-details-marker{display:none;}
+  .item .body{padding:0 0.9rem 0.9rem;font-size:0.86rem;line-height:1.55;color:rgba(255,255,255,0.85);}
+  .item ul{margin:0.3rem 0 0.6rem 1.1rem;}
+  .qa{margin:0.5rem 0;padding:0.55rem 0.7rem;background:rgba(0,0,0,0.22);border-radius:8px;}
+  .qa b{color:#8FC0FF;font-weight:600;}
+  pre.code{background:#06142d;border-radius:8px;padding:0.7rem;overflow-x:auto;font-size:0.78rem;line-height:1.45;max-height:320px;margin-top:0.4rem;}
+  .ok{color:#86EFAC;font-weight:700;} .bad{color:#FCA5A5;font-weight:700;}
   .foot{margin-top:1rem;font-size:0.76rem;color:rgba(255,255,255,0.45);line-height:1.5;}
 </style>
 </head>
@@ -153,6 +189,18 @@
     <div class="stats" id="stats"></div>
     <div class="reg-note" id="regNote"></div>
 
+    <div class="panel" id="managePanel">
+      <h2>Add students</h2>
+      <div class="org-meta">Paste student emails (one per line, or separated by commas). They can then register from the Intervyx login page using the "College / Organization" tab.</div>
+      <textarea id="addEmails" placeholder="student1@college.edu&#10;student2@college.edu"></textarea>
+      <div class="row"><button id="addBtn" class="btn accent" style="width:auto;padding:0.6rem 1.2rem;" onclick="addStudents()">Add students</button></div>
+      <div id="addMsg" class="msg"></div>
+      <div id="invitedWrap" class="hidden">
+        <div class="org-meta" style="margin-top:1rem;">Added, but <b>not registered yet</b>:</div>
+        <div class="chips" id="invitedChips"></div>
+      </div>
+    </div>
+
     <div class="toolbar">
       <input id="search" type="search" placeholder="Search by name or email…" oninput="renderTable()">
       <button class="btn ghost" onclick="downloadCsv()" id="csvBtn">&#8681; Download CSV</button>
@@ -171,6 +219,18 @@
   </div>
 </div>
 
+<!-- ============ STUDENT DETAIL DRAWER ============ -->
+<div id="studentModal" class="modal-bg hidden" onclick="if(event.target===this)closeStudent()">
+  <div class="drawer">
+    <div class="drawer-head">
+      <div><h2 id="sdName"></h2><div class="org-meta" id="sdMeta"></div></div>
+      <button class="btn ghost" onclick="closeStudent()">Close &#10005;</button>
+    </div>
+    <div class="tabs" id="sdTabs"></div>
+    <div id="sdBody"></div>
+  </div>
+</div>
+
 <script src="js/config.js"></script>
 <script>
   const API = (typeof BACKEND_URL !== 'undefined' ? BACKEND_URL : '').replace(/\/$/, '') + '/api/org-portal';
@@ -180,6 +240,7 @@
   let orgs = [];            // organizations this login manages
   let currentOrgId = null;
   let students = [];
+  let emailEntries = [];
   let sortKey = 'name', sortDir = 1;
 
   function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
@@ -296,7 +357,7 @@
 
   async function loadOrg(id){
     currentOrgId = id; $('orgPicker').value = String(id);
-    $('tbody').innerHTML = '<tr><td colspan="10" class="muted">Loading…</td></tr>';
+    $('tbody').innerHTML = '<tr><td colspan="12" class="muted">Loading…</td></tr>';
     try {
       const d = await jsonOrThrow(await api('/organizations/' + id + '/students'));
       const o = d.organization, s = d.summary, r = d.registration;
@@ -323,14 +384,16 @@
         `. Students register on the Intervyx login page, using the "College / Organization" tab.`;
 
       renderHead(); renderTable();
+      await loadEmails();
     } catch (e) {
-      $('tbody').innerHTML = `<tr><td colspan="10" class="flag">${esc(e.message)}</td></tr>`;
+      $('tbody').innerHTML = `<tr><td colspan="12" class="flag">${esc(e.message)}</td></tr>`;
     }
   }
 
   const COLS = [
     { k: 'name', label: 'Student' },
-    { k: 'email', label: 'Email' },
+    { k: 'org_email', label: 'Org email' },
+    { k: 'email', label: 'Personal email' },
     { k: 'completed_count', label: 'Completed', num: true },
     { k: 'avg_score', label: 'Avg score', num: true },
     { k: 'best_score', label: 'Best', num: true },
@@ -339,18 +402,19 @@
     { k: 'interviews_used', label: 'Used / allowed', num: true },
     { k: 'last_interview_at', label: 'Last interview' },
     { k: 'joined_at', label: 'Joined' },
+    { k: '_actions', label: '' },
   ];
 
   function renderHead(){
     $('thead').innerHTML = COLS.map(c =>
-      `<th class="${c.num ? 'num' : ''}" onclick="sortBy('${c.k}')">${esc(c.label)}${sortKey === c.k ? `<span class="arr">${sortDir > 0 ? '▲' : '▼'}</span>` : ''}</th>`
+      c.k === '_actions' ? '<th></th>' : `<th class="${c.num ? 'num' : ''}" onclick="sortBy('${c.k}')">${esc(c.label)}${sortKey === c.k ? `<span class="arr">${sortDir > 0 ? '▲' : '▼'}</span>` : ''}</th>`
     ).join('');
   }
   function sortBy(k){ sortDir = (sortKey === k) ? -sortDir : 1; sortKey = k; renderHead(); renderTable(); }
 
   function renderTable(){
     const q = ($('search').value || '').trim().toLowerCase();
-    let rows = students.filter(s => !q || (s.name || '').toLowerCase().includes(q) || (s.email || '').toLowerCase().includes(q));
+    let rows = students.filter(s => !q || (s.name || '').toLowerCase().includes(q) || (s.email || '').toLowerCase().includes(q) || (s.org_email || '').toLowerCase().includes(q));
     rows.sort((a, b) => {
       let x = a[sortKey], y = b[sortKey];
       if (x == null && y == null) return 0;
@@ -370,7 +434,8 @@
     }
     empty.classList.add('hidden');
     $('tbody').innerHTML = rows.map(s => `<tr>
-      <td>${esc(s.name)}</td>
+      <td><button class="name-link" onclick="openStudent(${s.id})">${esc(s.name)}</button></td>
+      <td class="muted">${esc(s.org_email)}</td>
       <td class="muted">${esc(s.email)}</td>
       <td class="num">${s.completed_count}</td>
       <td class="num">${s.avg_score == null ? '<span class="muted">—</span>' : s.avg_score}</td>
@@ -380,7 +445,148 @@
       <td class="num">${s.interviews_used} / ${s.interviews_total}</td>
       <td>${fmtDate(s.last_interview_at)}</td>
       <td>${fmtDate(s.joined_at)}</td>
+      <td><button class="rm-btn" onclick="removeStudent(${s.id}, '${esc(s.name).replace(/'/g, '')}')">Remove</button></td>
     </tr>`).join('');
+  }
+
+  /* ---------------- STUDENT DETAIL ---------------- */
+  let sd = null, sdTab = 'overview';
+  const fmtDT = iso => iso ? new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—';
+  const nz = (v, suffix = '') => (v == null ? '—' : v + suffix);
+  const mins = sec => sec == null ? '—' : (sec >= 60 ? Math.round(sec / 60) + ' min' : sec + ' s');
+  const kv = (n, l) => `<div class="kv"><div class="n">${esc(n)}</div><div class="l">${esc(l)}</div></div>`;
+  const list = a => a && a.length ? '<ul>' + a.map(x => `<li>${esc(typeof x === 'string' ? x : x.text + (x.count > 1 ? ' (×' + x.count + ')' : ''))}</li>`).join('') + '</ul>' : '<div class="muted">—</div>';
+
+  async function openStudent(id){
+    $('studentModal').classList.remove('hidden'); document.body.style.overflow = 'hidden';
+    const stu = students.find(x => x.id === id) || {};
+    $('sdName').textContent = stu.name || 'Student';
+    $('sdMeta').textContent = [stu.org_email, stu.email].filter(Boolean).join(' · ');
+    $('sdTabs').innerHTML = ''; $('sdBody').innerHTML = '<div class="muted">Loading…</div>';
+    try {
+      sd = await jsonOrThrow(await api('/organizations/' + currentOrgId + '/students/' + id + '/report'));
+      sdTab = 'overview'; renderStudent();
+    } catch (e) { $('sdBody').innerHTML = `<div class="flag">${esc(e.message)}</div>`; }
+  }
+  function closeStudent(){ $('studentModal').classList.add('hidden'); document.body.style.overflow = ''; sd = null; }
+  function setSdTab(t){ sdTab = t; renderStudent(); }
+
+  function renderStudent(){
+    const tabs = [['overview', 'Overall feedback'], ['interviews', 'Interviews (' + sd.interviews.length + ')'],
+                  ['coding', 'Coding (' + sd.coding.length + ')'], ['aptitude', 'Aptitude (' + sd.aptitude.length + ')']];
+    $('sdTabs').innerHTML = tabs.map(([k, l]) => `<button class="tab ${sdTab === k ? 'on' : ''}" onclick="setSdTab('${k}')">${esc(l)}</button>`).join('');
+    $('sdBody').innerHTML = ({ overview: sdOverview, interviews: sdInterviews, coding: sdCoding, aptitude: sdAptitude })[sdTab]();
+  }
+
+  function sdOverview(){
+    const o = sd.overall;
+    return `<div class="grid2">` +
+      kv(o.interviews_completed, 'Interviews completed') + kv(nz(o.interview_avg_score), 'Avg interview score') +
+      kv(nz(o.avg_technical), 'Avg technical') + kv(nz(o.avg_soft_skills), 'Avg soft skills') +
+      kv(nz(o.avg_confidence), 'Avg confidence') + kv(nz(o.avg_engagement), 'Avg engagement') +
+      kv(nz(o.avg_integrity, '%'), 'Avg integrity') + kv(o.flagged_interviews, 'Flagged interviews') +
+      kv(o.coding_rounds_taken + ' · ' + nz(o.coding_avg_percent, '%'), 'Coding rounds · avg') +
+      kv(o.coding_questions_solved, 'Coding questions solved') +
+      kv(o.aptitude_tests_taken + ' · ' + nz(o.aptitude_avg_percent, '%'), 'Aptitude tests · avg') +
+      `</div>` +
+      `<div class="sec">Latest hiring recommendation</div><div>${esc(o.latest_hiring_recommendation || '—')}</div>` +
+      `<div class="sec">Recurring strengths</div>${list(o.top_strengths)}` +
+      `<div class="sec">Recurring areas to improve</div>${list(o.top_areas_to_improve)}` +
+      `<div class="foot">Showing activity since the student joined your organization (${fmtDate(sd.since)}). Failed / abandoned sessions are not counted.</div>`;
+  }
+
+  function sdInterviews(){
+    if (!sd.interviews.length) return '<div class="empty">No interviews yet.</div>';
+    return sd.interviews.map(i => {
+      const f = i.feedback;
+      const flagged = i.status === 'cheating_terminated' || (f && ['Suspicious', 'High Risk'].includes(f.integrity_verdict));
+      return `<details class="item"><summary><span><b>${esc(i.role)}</b> · ${esc(i.difficulty)}${i.round ? ' · ' + esc(i.round) : ''}${flagged ? ' <span class="flag">⚑ flagged</span>' : ''}</span>
+        <span>Score <b>${nz(i.overall_score)}</b> · ${fmtDT(i.started_at)}</span></summary><div class="body">` +
+        (i.status === 'cheating_terminated' ? '<div class="flag">Ended for cheating.</div>' : '') +
+        (f ? `<div class="grid2">` + kv(nz(f.technical_score), 'Technical') + kv(nz(f.soft_skills_score), 'Soft skills') +
+              kv(nz(f.confidence_score), 'Confidence') + kv(nz(f.engagement_score), 'Engagement') + kv(nz(f.eye_contact_score), 'Eye contact') +
+              kv(f.camera_unavailable ? 'No camera' : nz(f.integrity_score, '%'), 'Integrity' + (f.integrity_verdict ? ' · ' + f.integrity_verdict : '')) +
+              kv((f.tab_switches || 0) + ' / ' + (f.window_switches || 0), 'Tab / window switches') + `</div>` +
+          (f.hiring_recommendation ? `<div class="sec">Hiring recommendation</div>${esc(f.hiring_recommendation)}` : '') +
+          (f.summary ? `<div class="sec">Summary</div>${esc(f.summary)}` : '') +
+          `<div class="sec">Strengths</div>${list(f.strengths)}<div class="sec">Areas to improve</div>${list(f.areas_to_improve)}` +
+          (f.next_steps ? `<div class="sec">Next steps</div>${esc(f.next_steps)}` : '')
+          : '<div class="muted">No feedback report for this interview.</div>') +
+        (i.questions.length ? `<div class="sec">Questions &amp; answers</div>` + i.questions.map((q, n) =>
+          `<div class="qa"><b>Q${n + 1}.</b> ${esc(q.question)}<br><span class="muted">Answer:</span> ${esc(q.answer || '(no answer)')}</div>`).join('') : '') +
+        `</div></details>`;
+    }).join('');
+  }
+
+  function sdCoding(){
+    if (!sd.coding.length) return '<div class="empty">No coding rounds yet.</div>';
+    return sd.coding.map(c => `<details class="item"><summary><span><b>Coding round</b>${c.topic ? ' · ' + esc(c.topic) : ''}${c.difficulty ? ' · ' + esc(c.difficulty) : ''}</span>
+      <span>${nz(c.solved_count)} / ${c.total_questions} solved · ${nz(c.score_percent, '%')} · ${mins(c.time_taken_seconds)} · ${fmtDT(c.started_at)}</span></summary><div class="body">` +
+      c.questions.map((q, n) => `<div class="qa"><b>Q${n + 1}</b> <span class="muted">${esc(q.topic)} · ${esc(q.difficulty)}</span><br>${esc(q.prompt)}<br>` +
+        (q.attempted
+          ? `<span class="${q.is_solved ? 'ok' : 'bad'}">${q.is_solved ? 'Solved' : 'Not solved'}</span> · ${q.passed_count}/${q.total_count} test cases · ${esc(q.language)}` +
+            (q.compile_error ? `<pre class="code">${esc(q.compile_error)}</pre>` : '') +
+            `<details><summary class="muted" style="cursor:pointer">View submitted code</summary><pre class="code">${esc(q.source_code)}</pre></details>`
+          : '<span class="muted">Not attempted</span>') + `</div>`).join('') +
+      `</div></details>`).join('');
+  }
+
+  function sdAptitude(){
+    if (!sd.aptitude.length) return '<div class="empty">No aptitude tests yet.</div>';
+    return sd.aptitude.map(a => `<details class="item"><summary><span><b>Aptitude test</b>${a.topic ? ' · ' + esc(a.topic) : ' · mixed'}${a.difficulty ? ' · ' + esc(a.difficulty) : ''}</span>
+      <span>${nz(a.correct_count)} / ${a.total_questions} correct · ${nz(a.score_percent, '%')} · ${mins(a.time_taken_seconds)} · ${fmtDT(a.started_at)}</span></summary><div class="body">` +
+      a.questions.map((q, n) => `<div class="qa"><b>Q${n + 1}</b> <span class="muted">${esc(q.topic)}</span> <span class="${q.is_correct ? 'ok' : 'bad'}">${q.is_correct ? '✓' : '✗'}</span><br>${esc(q.prompt)}<br>` +
+        `<span class="muted">Chose:</span> ${q.chosen_index == null ? '(skipped)' : esc(q.options[q.chosen_index])}` +
+        (q.is_correct ? '' : ` · <span class="muted">Correct:</span> ${esc(q.options[q.correct_index])}`) + `</div>`).join('') +
+      `</div></details>`).join('');
+  }
+
+  /* ---------------- MANAGE STUDENTS ---------------- */
+  async function loadEmails(){
+    try {
+      emailEntries = await jsonOrThrow(await api('/organizations/' + currentOrgId + '/emails'));
+    } catch (e) { emailEntries = []; }
+    const waiting = emailEntries.filter(e => e.status !== 'registered');
+    $('invitedWrap').classList.toggle('hidden', !waiting.length);
+    $('invitedChips').innerHTML = waiting.map(e =>
+      `<span class="chip ${esc(e.status)}">${esc(e.email)}` +
+      (e.status === 'pending_approval' ? ' <small>awaiting Intervyx approval</small>' : '') +
+      `<button title="Remove" onclick="removeEmail(${e.id})">&times;</button></span>`).join('');
+  }
+
+  async function addStudents(){
+    const emails = $('addEmails').value.split(/[\s,;]+/).map(x => x.trim()).filter(Boolean);
+    if (!emails.length) return show('addMsg', 'Enter at least one email.', 'err');
+    const btn = $('addBtn'); btn.disabled = true;
+    try {
+      const r = await jsonOrThrow(await api('/organizations/' + currentOrgId + '/emails', { method: 'POST', body: JSON.stringify({ emails }) }));
+      const parts = [];
+      if (r.added.length) parts.push(`${r.added.length} added`);
+      if (r.already_in_this_organization.length) parts.push(`${r.already_in_this_organization.length} already on your list`);
+      if (r.in_another_organization.length) parts.push(`${r.in_another_organization.length} belong to another organization (${r.in_another_organization.map(x => x.email).join(', ')})`);
+      if (r.already_have_account.length) parts.push(`${r.already_have_account.length} already have an Intervyx account — contact Intervyx support to attach them (${r.already_have_account.join(', ')})`);
+      if (r.invalid.length) parts.push(`${r.invalid.length} invalid (${r.invalid.join(', ')})`);
+      show('addMsg', parts.join(' · ') || 'Nothing to add.', r.added.length ? 'ok' : 'err');
+      if (r.added.length) $('addEmails').value = '';
+      await loadOrg(currentOrgId);
+    } catch (e) { show('addMsg', e.message, 'err'); }
+    btn.disabled = false;
+  }
+
+  async function removeEmail(id){
+    if (!confirm('Remove this email? The student will no longer be able to register under your organization.')) return;
+    try {
+      await jsonOrThrow(await api('/organizations/' + currentOrgId + '/emails/' + id, { method: 'DELETE' }));
+      await loadOrg(currentOrgId);
+    } catch (e) { alert(e.message); }
+  }
+
+  async function removeStudent(id, name){
+    if (!confirm('Remove ' + (name || 'this student') + ' from your organization?\n\nTheir account and interview history are kept, but they lose your organization\'s interview quota.')) return;
+    try {
+      await jsonOrThrow(await api('/organizations/' + currentOrgId + '/students/' + id, { method: 'DELETE' }));
+      await loadOrg(currentOrgId);
+    } catch (e) { alert(e.message); }
   }
 
   async function downloadCsv(){
@@ -400,6 +606,7 @@
   }
 
   document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { closeStudent(); return; }
     if (e.key !== 'Enter') return;
     if (!$('authView').classList.contains('hidden')) {
       if (!$('loginPanel').classList.contains('hidden')) doLogin();

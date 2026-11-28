@@ -24,18 +24,23 @@ function setAccountType(type, { persist = true } = {}) {
     t.classList.toggle('active', t.dataset.acct === type));
 
   const isOrg = type === 'organization';
-  const emailPh = isOrg ? 'your.name@college.edu' : 'you@email.com';
+  const emailPh = isOrg ? 'you@gmail.com (personal email)' : 'you@email.com';
   ['loginEmail', 'signupEmail'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.placeholder = emailPh;
   });
+  const reqMark = '<span class="required-mark">*</span>';
+  const sl = document.getElementById('signupEmailLabel');
+  if (sl) sl.innerHTML = (isOrg ? 'Personal email' : 'Email') + reqMark;
+  const ll = document.getElementById('loginEmailLabel');
+  if (ll) ll.innerHTML = (isOrg ? 'Personal email' : 'Email') + reqMark;
   const ls = document.getElementById('loginSubtitle');
   if (ls) ls.textContent = isOrg
-    ? 'Log in with the email your college registered with InterVyx'
+    ? 'Log in with your personal email and password'
     : 'Log in to continue your interview practice';
   const ss = document.getElementById('signupSubtitle');
   if (ss) ss.textContent = isOrg
-    ? 'Register with your college email and set your password'
+    ? 'Verify your college details, then set your password'
     : 'Start practicing for your dream job today';
 
   // A verified email only counts for the tab it was verified under.
@@ -168,11 +173,25 @@ function onSignupEmailChanged() {
   }
 }
 
+// Organization fields (only meaningful on the College / Organization tab)
+function getOrgFields() {
+  if (accountType !== 'organization') return {};
+  return {
+    org_name: document.getElementById('signupOrgName').value.trim(),
+    org_email: document.getElementById('signupOrgEmail').value.trim(),
+  };
+}
+
 async function handleSendEmailOtp(isResend = false) {
   const email = document.getElementById('signupEmail').value.trim();
+  const orgFields = getOrgFields();
 
+  if (accountType === 'organization' && (!orgFields.org_name || !orgFields.org_email)) {
+    showAuthError('signupOtpMsg', 'Please enter your organization name and organization email first.');
+    return;
+  }
   if (!email) {
-    showAuthError('signupOtpMsg', 'Please enter your email first.');
+    showAuthError('signupOtpMsg', accountType === 'organization' ? 'Please enter your personal email first.' : 'Please enter your email first.');
     return;
   }
 
@@ -181,7 +200,7 @@ async function handleSendEmailOtp(isResend = false) {
   btn.textContent = 'Sending...';
 
   try {
-    const { ok, data } = await postJSON('/api/auth/send-email-otp', { email, account_type: accountType });
+    const { ok, data } = await postJSON('/api/auth/send-email-otp', { email, account_type: accountType, ...orgFields });
 
     if (!ok) {
       showAuthError('signupOtpMsg', data.detail || 'Could not send OTP.');
@@ -243,7 +262,9 @@ async function handleSignup() {
   const password = document.getElementById('signupPassword').value;
   const confirm = document.getElementById('signupConfirm').value;
 
-  if (!name || !email || !password || !confirm) {
+  const orgFields = getOrgFields();
+  if (!name || !email || !password || !confirm ||
+      (accountType === 'organization' && (!orgFields.org_name || !orgFields.org_email))) {
     showAuthError('signupError', 'Please fill in all fields.');
     return;
   }
@@ -261,7 +282,7 @@ async function handleSignup() {
   }
 
   try {
-    const { ok, data } = await postJSON('/api/auth/register', { name, email, password, account_type: accountType });
+    const { ok, data } = await postJSON('/api/auth/register', { name, email, password, account_type: accountType, ...orgFields });
 
     if (!ok) {
       showAuthError('signupError', data.detail || 'Could not create account.');

@@ -85,6 +85,11 @@ class User(Base):
     # themselves. A member's interviews are covered by the organization's plan.
     organization_id        = Column(Integer, ForeignKey("organizations.id"), nullable=True, index=True)
     organization_joined_at = Column(DateTime, nullable=True)
+    # The college-issued email this student registered under (checked against
+    # the organization's allowed list). `email` above is their PERSONAL email:
+    # it receives the OTP and is used to log in. NULL for individuals and for
+    # older org students whose login email IS their college email.
+    org_email              = Column(String, nullable=True)
 
     created_at       = Column(DateTime, default=datetime.utcnow)
 

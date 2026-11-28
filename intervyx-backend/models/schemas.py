@@ -30,6 +30,10 @@ class UserRegister(BaseModel):
     password: str
     # 'individual' (default) or 'organization' (college/institute signup).
     account_type: Optional[str] = "individual"
+    # Organization signup only: `email` is the student's PERSONAL email (login),
+    # these two identify the college and the college-issued email.
+    org_name: Optional[str] = None
+    org_email: Optional[str] = None
 
 class UserLogin(BaseModel):
     email: EmailStr
@@ -95,8 +99,10 @@ class ChangePasswordRequest(BaseModel):
 # ============================================================
 class SendEmailOTPRequest(BaseModel):
     """Step 1 of signup: send an OTP to an email before the account exists."""
-    email: EmailStr
+    email: EmailStr                                # personal email for organization signups
     account_type: Optional[str] = "individual"   # 'individual' | 'organization'
+    org_name: Optional[str] = None                 # organization signup only
+    org_email: Optional[str] = None                # organization signup only
 
 class VerifyEmailOTPRequest(BaseModel):
     """Step 2 of signup: verify that OTP. On success, the email is marked

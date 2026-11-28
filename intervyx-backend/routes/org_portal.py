@@ -23,6 +23,13 @@
 #   GET /org-portal/organizations
 #   GET /org-portal/organizations/{id}/students
 #   GET /org-portal/organizations/{id}/export.csv
+#   GET /org-portal/organizations/{id}/students/{user_id}/report   (full detail of ONE student)
+#
+# Student management (org admin adds / removes their own students):
+#   GET    /org-portal/organizations/{id}/emails
+#   POST   /org-portal/organizations/{id}/emails          {"emails": [...]}
+#   DELETE /org-portal/organizations/{id}/emails/{entry_id}   (not registered yet)
+#   DELETE /org-portal/organizations/{id}/students/{user_id}  (registered student)
 #
 # Tokens carry {"org_admin": True} and are rejected by every other
 # route (student routes need user_id, admin routes need admin=True).
@@ -30,18 +37,24 @@
 
 import csv
 import io
+import json
 import logging
+from collections import Counter
 import re
 from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from typing import List
 from pydantic import BaseModel, EmailStr
 from sqlalchemy.orm import Session
 
 import config
-from models.database import get_db, Organization, OrganizationAdmin
+from models.database import (
+    get_db, Organization, OrganizationAdmin, OrganizationEmail, User,
+    Interview, AptitudeAttempt, CodingAttempt, CodingSubmission, QuestionBank, to_utc_iso,
+)
 from models.plans import org_state
 from models.email_utils import canonicalize_email
 from models.rate_limiter import is_limited, record_failure, clear, get_client_ip, format_retry_after
@@ -52,7 +65,10 @@ from models.auth_utils import (
 from models.otp_utils import create_otp, verify_otp, can_resend
 from routes.email_Service import send_otp_email
 # Reuse the exact same numbers the admin portal shows, so both sides always agree.
-from routes.admin import _student_track_record, _org_summary, _sorted_entries
+from routes.admin import (
+    _student_track_record, _org_summary, _sorted_entries,
+    _save_allowed_emails, _email_row, _drop_email_entry_for_user,
+)
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -77,6 +93,10 @@ class OrgSetupComplete(BaseModel):
 class OrgLogin(BaseModel):
     email: EmailStr
     password: str
+
+
+class OrgAddEmails(BaseModel):
+    emails: List[str]
 
 
 class OrgForgotReset(BaseModel):
@@ -357,13 +377,13 @@ async def org_export_csv(org_id: int, ctx: dict = Depends(get_current_org_admin)
     buf = io.StringIO()
     w = csv.writer(buf)
     w.writerow([
-        "Name", "Email", "Joined", "Interviews started", "Interviews completed",
+        "Name", "Organization email", "Personal email", "Joined", "Interviews started", "Interviews completed",
         "Average score", "Best score", "Average integrity", "Flagged interviews",
         "Last interview", "Interviews used", "Interviews remaining", "Interviews allowed",
     ])
     for r in report["students"]:
         w.writerow([_csv_safe(x) for x in (
-            r["name"], r["email"], r["joined_at"], r["interview_count"], r["completed_count"],
+            r["name"], r["org_email"], r["email"], r["joined_at"], r["interview_count"], r["completed_count"],
             r["avg_score"], r["best_score"], r["avg_integrity"], r["flagged_count"],
             r["last_interview_at"], r["interviews_used"], r["interviews_remaining"], r["interviews_total"],
         )])
@@ -376,3 +396,297 @@ async def org_export_csv(org_id: int, ctx: dict = Depends(get_current_org_admin)
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
+
+
+# ============================================================
+# STUDENT MANAGEMENT (org admin adds / removes their own students)
+# ============================================================
+def _require_enabled(org: Organization):
+    if not org.is_active:
+        raise HTTPException(status_code=403, detail="This organization is disabled. Please contact Intervyx support.")
+
+
+@router.get("/org-portal/organizations/{org_id}/emails")
+async def org_list_emails(org_id: int, ctx: dict = Depends(get_current_org_admin)):
+    """Every student email on this organization's list, with its status:
+    invited (not registered yet) | pending_approval | approved | registered."""
+    org = _own_org(ctx, org_id)
+    return [_email_row(e) for e in _sorted_entries(org)]
+
+
+@router.post("/org-portal/organizations/{org_id}/emails")
+async def org_add_emails(
+    org_id: int,
+    payload: OrgAddEmails,
+    ctx: dict = Depends(get_current_org_admin),
+    db: Session = Depends(get_db),
+):
+    """Adds student emails. Those students can then register from the Intervyx
+    login page (College / Organization tab). The seat limit is still enforced
+    when they register; extra seats need Intervyx approval."""
+    org = _own_org(ctx, org_id)
+    _require_enabled(org)
+    result = _save_allowed_emails(db, org, payload.emails)
+    logger.info(f"Org portal {ctx['email']} added {len(result['added'])} emails to organization {org.id}")
+    return result
+
+
+@router.delete("/org-portal/organizations/{org_id}/emails/{entry_id}")
+async def org_remove_email(
+    org_id: int,
+    entry_id: int,
+    ctx: dict = Depends(get_current_org_admin),
+    db: Session = Depends(get_db),
+):
+    """Removes an email whose student has not registered yet."""
+    org = _own_org(ctx, org_id)
+    _require_enabled(org)
+    entry = db.query(OrganizationEmail).filter(
+        OrganizationEmail.id == entry_id, OrganizationEmail.organization_id == org.id
+    ).first()
+    if not entry:
+        raise HTTPException(status_code=404, detail="Email not found in this organization")
+    if entry.status == "registered":
+        raise HTTPException(
+            status_code=400,
+            detail="This student has already registered. Remove them from the students list instead.",
+        )
+    db.delete(entry)
+    db.commit()
+    return {"message": "Email removed"}
+
+
+@router.delete("/org-portal/organizations/{org_id}/students/{user_id}")
+async def org_remove_student(
+    org_id: int,
+    user_id: int,
+    ctx: dict = Depends(get_current_org_admin),
+    db: Session = Depends(get_db),
+):
+    """Removes a registered student from the organization. Their account and
+    interview history are kept; they simply become an individual user and
+    lose the organization's interview quota."""
+    org = _own_org(ctx, org_id)
+    _require_enabled(org)
+    user = db.query(User).filter(User.id == user_id, User.organization_id == org.id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="Student not found in this organization")
+    user.organization_id = None
+    user.organization_joined_at = None
+    _drop_email_entry_for_user(db, user)
+    db.commit()
+    logger.info(f"Org portal {ctx['email']} removed user {user_id} from organization {org.id}")
+    return {"message": "Student removed from the organization."}
+
+
+
+# ============================================================
+# ONE STUDENT'S FULL REPORT (interviews + coding + aptitude + overall)
+# Only activity since the student joined this organization is shown, so a
+# student's earlier personal practice is never exposed to the college.
+# ============================================================
+def _loads(value, default):
+    try:
+        return json.loads(value) if value else default
+    except (ValueError, TypeError):
+        return default
+
+
+def _avg(values, digits=1):
+    values = [v for v in values if v is not None]
+    return round(sum(values) / len(values), digits) if values else None
+
+
+def _top(items, n=5):
+    c = Counter(str(i).strip() for i in items if i and str(i).strip())
+    return [{"text": t, "count": k} for t, k in c.most_common(n)]
+
+
+def _interview_detail(i: Interview) -> dict:
+    f = i.feedback
+    d = {
+        "id": i.id,
+        "role": i.role,
+        "difficulty": i.difficulty,
+        "sector": i.sector,
+        "government_domain": i.government_domain,
+        "round": i.interview_round,
+        "status": i.status,
+        "overall_score": i.overall_score,
+        "started_at": to_utc_iso(i.started_at),
+        "completed_at": to_utc_iso(i.completed_at),
+        "questions": [
+            {"question": q.question_text, "answer": q.answer_text}
+            for q in sorted(i.questions, key=lambda q: q.order_index)
+        ],
+        "feedback": None,
+    }
+    if f is not None:
+        d["feedback"] = {
+            "hiring_recommendation": f.hiring_recommendation,
+            "summary": f.summary,
+            "technical_score": f.technical_score,
+            "soft_skills_score": f.soft_skills_score,
+            "eye_contact_score": f.eye_contact_score,
+            "confidence_score": f.confidence_score,
+            "engagement_score": f.engagement_score,
+            "strengths": _loads(f.strengths, []),
+            "areas_to_improve": _loads(f.areas_to_improve, []),
+            "next_steps": f.next_steps,
+            "integrity_score": f.integrity_score,
+            "integrity_verdict": f.integrity_verdict,
+            "tab_switches": f.tab_switches,
+            "window_switches": f.window_switches,
+            "camera_unavailable": bool(f.camera_unavailable),
+        }
+    return d
+
+
+def _aptitude_detail(db: Session, a: AptitudeAttempt) -> dict:
+    ids = _loads(a.question_ids, [])
+    answers = _loads(a.answers, {})
+    qs = {q.id: q for q in db.query(QuestionBank).filter(QuestionBank.id.in_(ids)).all()} if ids else {}
+    questions = []
+    for qid in ids:
+        q = qs.get(qid)
+        if not q:
+            continue
+        opts = _loads(q.options, [])
+        chosen = answers.get(str(qid))
+        questions.append({
+            "prompt": q.prompt,
+            "topic": q.topic,
+            "options": opts,
+            "chosen_index": chosen,
+            "correct_index": q.correct_index,
+            "is_correct": chosen is not None and chosen == q.correct_index,
+        })
+    return {
+        "id": a.id,
+        "topic": a.topic,
+        "difficulty": a.difficulty,
+        "status": a.status,
+        "total_questions": a.total_questions,
+        "correct_count": a.correct_count,
+        "score_percent": a.score_percent,
+        "time_taken_seconds": a.time_taken_seconds,
+        "started_at": to_utc_iso(a.started_at),
+        "completed_at": to_utc_iso(a.completed_at),
+        "questions": questions,
+    }
+
+
+def _coding_detail(db: Session, a: CodingAttempt) -> dict:
+    ids = _loads(a.question_ids, [])
+    qs = {q.id: q for q in db.query(QuestionBank).filter(QuestionBank.id.in_(ids)).all()} if ids else {}
+    # Only the LATEST submission per question counts (same rule as scoring).
+    latest = {}
+    for sub in sorted(a.submissions, key=lambda x: x.created_at or datetime.min):
+        latest[sub.question_id] = sub
+    questions = []
+    for qid in ids:
+        q = qs.get(qid)
+        sub = latest.get(qid)
+        if not q:
+            continue
+        questions.append({
+            "prompt": q.prompt,
+            "topic": q.topic,
+            "difficulty": q.difficulty,
+            "attempted": sub is not None,
+            "language": sub.language if sub else None,
+            "passed_count": sub.passed_count if sub else 0,
+            "total_count": sub.total_count if sub else 0,
+            "is_solved": bool(sub.is_solved) if sub else False,
+            "compile_error": (sub.compile_error or "")[:1000] if sub else None,
+            "source_code": (sub.source_code or "")[:20000] if sub else None,
+        })
+    return {
+        "id": a.id,
+        "topic": a.topic,
+        "difficulty": a.difficulty,
+        "status": a.status,
+        "total_questions": a.total_questions,
+        "solved_count": a.solved_count,
+        "score_percent": a.score_percent,
+        "time_taken_seconds": a.time_taken_seconds,
+        "started_at": to_utc_iso(a.started_at),
+        "completed_at": to_utc_iso(a.completed_at),
+        "questions": questions,
+    }
+
+
+def _overall_feedback(interviews, aptitude, coding) -> dict:
+    """Plain, rule-based roll-up of everything the student did (no AI call)."""
+    done = [i for i in interviews if i["status"] in ("completed", "cheating_terminated")]
+    fbs = [i["feedback"] for i in done if i["feedback"]]
+    strengths = [s for f in fbs for s in f["strengths"]]
+    areas = [s for f in fbs for s in f["areas_to_improve"]]
+    scored_apt = [a for a in aptitude if a["score_percent"] is not None]
+    scored_cod = [c for c in coding if c["score_percent"] is not None]
+    flagged = len([
+        i for i in done
+        if i["status"] == "cheating_terminated"
+        or (i["feedback"] and i["feedback"]["integrity_verdict"] in ("Suspicious", "High Risk"))
+    ])
+    latest_rec = next((f["hiring_recommendation"] for f in fbs if f["hiring_recommendation"]), None)
+    return {
+        "interviews_completed": len(done),
+        "interview_avg_score": _avg([i["overall_score"] for i in done]),
+        "avg_technical": _avg([f["technical_score"] for f in fbs]),
+        "avg_soft_skills": _avg([f["soft_skills_score"] for f in fbs]),
+        "avg_confidence": _avg([f["confidence_score"] for f in fbs]),
+        "avg_engagement": _avg([f["engagement_score"] for f in fbs]),
+        "avg_integrity": _avg([f["integrity_score"] for f in fbs], 0),
+        "flagged_interviews": flagged,
+        "latest_hiring_recommendation": latest_rec,   # interviews are newest-first
+        "top_strengths": _top(strengths),
+        "top_areas_to_improve": _top(areas),
+        "aptitude_tests_taken": len(scored_apt),
+        "aptitude_avg_percent": _avg([a["score_percent"] for a in scored_apt]),
+        "coding_rounds_taken": len(scored_cod),
+        "coding_avg_percent": _avg([c["score_percent"] for c in scored_cod]),
+        "coding_questions_solved": sum((c["solved_count"] or 0) for c in scored_cod),
+    }
+
+
+@router.get("/org-portal/organizations/{org_id}/students/{user_id}/report")
+async def org_student_report(
+    org_id: int,
+    user_id: int,
+    ctx: dict = Depends(get_current_org_admin),
+    db: Session = Depends(get_db),
+):
+    org = _own_org(ctx, org_id)
+    user = db.query(User).filter(User.id == user_id, User.organization_id == org.id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="Student not found in this organization")
+
+    joined = user.organization_joined_at or org.starts_at
+    since = max(org.starts_at, joined) if org.starts_at and joined else (joined or org.starts_at)
+
+    def in_window(dt):
+        return since is None or dt is None or dt >= since
+
+    interviews = [
+        _interview_detail(i)
+        for i in sorted(user.interviews, key=lambda i: i.started_at or datetime.min, reverse=True)
+        if i.status != "failed" and in_window(i.started_at)
+    ]
+    apt_rows = (db.query(AptitudeAttempt)
+                .filter(AptitudeAttempt.user_id == user.id, AptitudeAttempt.status == "completed")
+                .order_by(AptitudeAttempt.started_at.desc()).all())
+    aptitude = [_aptitude_detail(db, a) for a in apt_rows if in_window(a.started_at)]
+    cod_rows = (db.query(CodingAttempt)
+                .filter(CodingAttempt.user_id == user.id, CodingAttempt.status == "completed")
+                .order_by(CodingAttempt.started_at.desc()).all())
+    coding = [_coding_detail(db, c) for c in cod_rows if in_window(c.started_at)]
+
+    return {
+        "student": _student_track_record(user, org_state(db, user)),
+        "since": to_utc_iso(since) if since else None,
+        "overall": _overall_feedback(interviews, aptitude, coding),
+        "interviews": interviews,
+        "aptitude": aptitude,
+        "coding": coding,
+    }
