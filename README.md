@@ -35,9 +35,8 @@ Intervyx fixes that: an AI interviewer that reads your resume (and the actual jo
 **Two Account Types — Individual & College / Organization**
 - **Individual** — anyone can sign up with their own email, verify it with an OTP and pick a plan (free trial, Weekly or Monthly)
 - **College / Organization** — for students of colleges, institutes and training companies. Login and signup have separate *Individual* and *College / Organization* tabs, and an account can only log in through its own tab
-- Organization signup works **only with the email your college shared** with Intervyx; the admin saves those emails under the college in the admin portal. Any other email is rejected on the College tab
-- First time: the student verifies the college email with an OTP, sets their own password, and is **automatically placed under their college** — they show up inside that organization in the admin portal, no manual assignment needed
-- Each college has a **max-students limit**. Once it is full, further students cannot register — their request is parked in the admin portal's *Requests* tab and they can register only after the admin approves it (or raises the limit)
+- Each college is registered with its **email domain** (e.g. `college.edu.in`) in the admin portal — no per-student email lists. A student enters their college email on the College tab, verifies their **own personal email** with an OTP and sets a password. A **new student account is created under that college automatically** and the college's student count goes up
+- Each college has a **max-students limit**. Once it is reached, any further student entering that college's email sees a pop-up — *"Student registration limit reached for new users. Please connect with your college."* Existing students can still log in; the admin (or the college, by asking Intervyx) can raise the limit
 - In the admin portal each college shows a **batch track-record table** (interviews used/completed, average and best score, integrity flags, last activity) that can be exported as CSV
 - Students' interviews are covered by the college's plan (interviews per student + validity); their email is managed by the college and cannot be changed from the profile page
 
@@ -68,7 +67,7 @@ Intervyx fixes that: an AI interviewer that reads your resume (and the actual jo
 - **Database:** PostgreSQL (Neon) in production, SQLite locally
 - **AI:** Groq (live interview turns) with Google Gemini as fallback and primary for feedback reports
 - **Browser tech:** Web Speech API (speech-to-text / text-to-speech), MediaPipe face detection, CodeMirror, Chart.js
-- **Admin portal:** private, hidden-URL panel (slug injected at build time) — users, interviews, organizations, college email whitelists, registration approvals, question bank
+- **Admin portal:** private, hidden-URL panel (slug injected at build time) — users, interviews, organizations (college email domain + student limit), question bank
 - **Payments:** Razorpay (one-time passes) · **Email/OTP:** Brevo
 
 ## Privacy & Data

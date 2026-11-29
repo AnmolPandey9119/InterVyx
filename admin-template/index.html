@@ -198,6 +198,7 @@
     <div class="tab" data-view="organizations">Organizations</div>
     <div class="tab" data-view="requests">Requests <span class="pill pill-orange" id="reqBadge" style="display:none;margin-left:0.35rem;padding:0.05rem 0.5rem;">0</span></div>
     <div class="tab" data-view="interviews">Interviews</div>
+    <div class="tab" data-view="coupons">Coupons</div>
   </div>
 
   <div class="content">
@@ -244,6 +245,39 @@
         </table>
       </div>
       <div class="empty-state" id="orgsEmpty" style="display:none;">No organizations yet. Create one to start an organizational plan.</div>
+    </div>
+
+    <!-- COUPONS -->
+    <div class="view" id="view-coupons">
+      <div class="toolbar">
+        <div class="muted">Discount codes students enter on the Plans page. 100% off activates the plan with no payment.</div>
+        <button class="btn refresh-btn" id="refreshCoupons">Refresh</button>
+      </div>
+      <div class="modal" style="max-width:none;margin-bottom:1.25rem;box-shadow:none;">
+        <h3 style="font-size:1.05rem;margin-bottom:0.9rem;">Create a coupon</h3>
+        <div class="field-row">
+          <div class="field"><label>Code</label>
+            <div style="display:flex;gap:0.4rem;"><input type="text" id="cpCode" placeholder="e.g. LAUNCH50" maxlength="30" style="text-transform:uppercase;">
+            <button class="btn icon-btn" type="button" id="cpGen">Generate</button></div></div>
+          <div class="field"><label>Discount % (1–100)</label><input type="number" min="1" max="100" id="cpPercent" value="50"></div>
+          <div class="field"><label>Applies to</label>
+            <select id="cpPlan"><option value="">All plans</option><option value="weekly">Weekly only</option><option value="monthly">Monthly only</option></select></div>
+        </div>
+        <div class="field-row">
+          <div class="field"><label>Expires on (blank = never)</label><input type="date" id="cpExpires"></div>
+          <div class="field"><label>Max total uses (blank = unlimited)</label><input type="number" min="1" id="cpMaxUses"></div>
+          <div class="field"><label>Uses per student</label><input type="number" min="1" id="cpPerUser" value="1"></div>
+        </div>
+        <div class="field"><label>Notes (only you see this)</label><input type="text" id="cpNotes" placeholder="e.g. For the Nov college drive"></div>
+        <button class="btn btn-save" id="cpCreate">Create coupon</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Code</th><th>Discount</th><th>Plan</th><th>Used</th><th>Per student</th><th>Expires</th><th>Status</th><th>Notes</th><th>Actions</th></tr></thead>
+          <tbody id="couponsTbody"></tbody>
+        </table>
+      </div>
+      <div class="empty-state" id="couponsEmpty" style="display:none;">No coupons yet. Create one above.</div>
     </div>
 
     <!-- REGISTRATION REQUESTS (students blocked because their college is full) -->
@@ -507,6 +541,7 @@ function togglePasswordVisibility(inputId, toggleEl) {
       tab.classList.add('active');
       $('view-' + tab.dataset.view).classList.add('active');
       if (tab.dataset.view === 'requests') loadRequests();
+      if (tab.dataset.view === 'coupons') loadCoupons();
     });
   });
 
@@ -1053,6 +1088,66 @@ function togglePasswordVisibility(inputId, toggleEl) {
   }
   $('refreshRequests').addEventListener('click', loadRequests);
 
+  // ---------- COUPONS ----------
+  const COUPON_PILL = { active: 'pill-green', disabled: 'pill-orange', expired: 'pill-orange', 'used up': 'pill-orange' };
+
+  async function loadCoupons(){
+    try {
+      const rows = await api('/admin/coupons');
+      $('couponsTbody').innerHTML = rows.map(c => `
+        <tr>
+          <td><strong>${escapeHtml(c.code)}</strong></td>
+          <td>${c.percent_off}%${c.percent_off === 100 ? ' <span class="pill pill-blue">free</span>' : ''}</td>
+          <td>${c.plan ? escapeHtml(c.plan) : 'All'}</td>
+          <td>${c.used_count}${c.max_uses ? ' / ' + c.max_uses : ''}</td>
+          <td>${c.per_user_limit}</td>
+          <td>${c.expires_at ? fmtDate(c.expires_at) : 'Never'}</td>
+          <td><span class="pill ${COUPON_PILL[c.status] || 'pill-blue'}">${escapeHtml(c.status)}</span></td>
+          <td class="muted">${escapeHtml(c.notes || '')}</td>
+          <td class="row-actions">
+            <button class="btn icon-btn" onclick="HVAdmin.toggleCoupon(${c.id}, ${!c.is_active})">${c.is_active ? 'Disable' : 'Enable'}</button>
+            <button class="btn icon-btn danger" onclick="HVAdmin.deleteCoupon(${c.id}, '${escapeHtml(c.code)}')">Delete</button>
+          </td>
+        </tr>`).join('');
+      $('couponsEmpty').style.display = rows.length ? 'none' : 'block';
+    } catch (ex) { showToast(ex.message, true); }
+  }
+  $('refreshCoupons').addEventListener('click', loadCoupons);
+
+  $('cpGen').addEventListener('click', () => {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    $('cpCode').value = Array.from(crypto.getRandomValues(new Uint8Array(8)), b => chars[b % chars.length]).join('');
+  });
+
+  $('cpCreate').addEventListener('click', async () => {
+    const btn = $('cpCreate'); btn.disabled = true;
+    try {
+      await api('/admin/coupons', { method: 'POST', body: JSON.stringify({
+        code: $('cpCode').value.trim(),
+        percent_off: parseInt($('cpPercent').value, 10),
+        plan: $('cpPlan').value || null,
+        expires_on: $('cpExpires').value || null,
+        max_uses: $('cpMaxUses').value ? parseInt($('cpMaxUses').value, 10) : null,
+        per_user_limit: parseInt($('cpPerUser').value, 10) || 1,
+        notes: $('cpNotes').value,
+      }) });
+      showToast('Coupon created');
+      ['cpCode', 'cpExpires', 'cpMaxUses', 'cpNotes'].forEach(id => $(id).value = '');
+      loadCoupons();
+    } catch (ex) { showToast(ex.message, true); }
+    btn.disabled = false;
+  });
+
+  async function toggleCoupon(id, active){
+    try { await api('/admin/coupons/' + id, { method: 'PUT', body: JSON.stringify({ is_active: active }) }); loadCoupons(); }
+    catch (ex) { showToast(ex.message, true); }
+  }
+  async function deleteCoupon(id, code){
+    if (!confirm('Delete coupon ' + code + '? Past payments keep their record of it.')) return;
+    try { await api('/admin/coupons/' + id, { method: 'DELETE' }); showToast('Coupon deleted'); loadCoupons(); }
+    catch (ex) { showToast(ex.message, true); }
+  }
+
   // ---------- INTERVIEWS ----------
   function renderInterviews(list){
     $('interviewsTbody').innerHTML = list.map(i => `
@@ -1222,7 +1317,7 @@ function togglePasswordVisibility(inputId, toggleEl) {
   }
 
   // expose the handful of functions used via inline onclick=""
-  window.HVAdmin = { openOrg, removeOrgStudent, removeOrgEmail, approveRequest, rejectRequest, openUser, quickDeleteUser, openInterview, quickDeleteInterview, deleteQuestion, deleteFeedback };
+  window.HVAdmin = { openOrg, removeOrgStudent, removeOrgEmail, approveRequest, rejectRequest, openUser, quickDeleteUser, openInterview, quickDeleteInterview, deleteQuestion, deleteFeedback, toggleCoupon, deleteCoupon };
 
   // ---------- INIT ----------
   if (adminToken) {

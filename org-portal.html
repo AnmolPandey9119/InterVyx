@@ -203,15 +203,8 @@
     <div class="reg-note" id="regNote"></div>
 
     <div class="panel" id="managePanel">
-      <h2>Add students</h2>
-      <div class="org-meta">Paste student emails (one per line, or separated by commas). They can then register from the Intervyx login page using the "College / Organization" tab.</div>
-      <textarea id="addEmails" placeholder="student1@college.edu&#10;student2@college.edu"></textarea>
-      <div class="row"><button id="addBtn" class="btn accent" style="width:auto;padding:0.6rem 1.2rem;" onclick="addStudents()">Add students</button></div>
-      <div id="addMsg" class="msg"></div>
-      <div id="invitedWrap" class="hidden">
-        <div class="org-meta" style="margin-top:1rem;">Added, but <b>not registered yet</b>:</div>
-        <div class="chips" id="invitedChips"></div>
-      </div>
+      <h2>How students join</h2>
+      <div class="org-meta" id="joinInfo"></div>
     </div>
 
     <details class="panel" id="overviewPanel" open>
@@ -259,7 +252,6 @@
   let orgs = [];            // organizations this login manages
   let currentOrgId = null;
   let students = [];
-  let emailEntries = [];
   let sortKey = 'name', sortDir = 1;
 
   function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
@@ -396,14 +388,17 @@
         card(s.avg_score == null ? '—' : s.avg_score, 'Average score') +
         card(s.flagged_students, 'Students with flagged interviews');
 
+      const seatsLeft = o.max_students ? Math.max(o.max_students - o.student_count, 0) : null;
       $('regNote').innerHTML =
-        `<b>${r.emails_added}</b> student email(s) added · <b>${r.registered}</b> registered · ` +
-        `<b>${r.not_registered_yet}</b> yet to register` +
-        (r.waiting_for_approval ? ` · <b>${r.waiting_for_approval}</b> waiting for Intervyx approval (seat limit reached)` : '') +
-        `. Students register on the Intervyx login page, using the "College / Organization" tab.`;
+        `<b>${s.students_total}</b> student(s) registered` +
+        (o.max_students ? ` · <b>${seatsLeft}</b> of ${o.max_students} seats left` : ' · no seat limit') +
+        (o.max_students && seatsLeft === 0 ? ' &mdash; <b>seat limit reached</b>: new students are asked to contact you. Ask Intervyx to raise the limit.' : '') + '.';
+      const doms = (o.email_domain || '').split(',').map(x => x.trim()).filter(Boolean);
+      $('joinInfo').innerHTML = doms.length
+        ? `Students don't need to be added one by one. Any student who enters a college email ending in ${doms.map(d => '<b>@' + esc(d) + '</b>').join(' / ')} on the Intervyx login page ("College / Organization" tab) and verifies their own personal email with an OTP joins <b>${esc(o.name)}</b> automatically. Each new student uses one seat${o.max_students ? ` (limit ${o.max_students})` : ''}; once the limit is reached, further students see "registration limit reached — connect with your college".`
+        : `Self-signup is not switched on for your college yet (no college email domain registered). Please contact Intervyx support to register your college email domain.`;
 
       renderHead(); renderTable();
-      await loadEmails();
       loadOverview();
     } catch (e) {
       $('tbody').innerHTML = `<tr><td colspan="12" class="flag">${esc(e.message)}</td></tr>`;
@@ -606,45 +601,6 @@
   }
 
   /* ---------------- MANAGE STUDENTS ---------------- */
-  async function loadEmails(){
-    try {
-      emailEntries = await jsonOrThrow(await api('/organizations/' + currentOrgId + '/emails'));
-    } catch (e) { emailEntries = []; }
-    const waiting = emailEntries.filter(e => e.status !== 'registered');
-    $('invitedWrap').classList.toggle('hidden', !waiting.length);
-    $('invitedChips').innerHTML = waiting.map(e =>
-      `<span class="chip ${esc(e.status)}">${esc(e.email)}` +
-      (e.status === 'pending_approval' ? ' <small>awaiting Intervyx approval</small>' : '') +
-      `<button title="Remove" onclick="removeEmail(${e.id})">&times;</button></span>`).join('');
-  }
-
-  async function addStudents(){
-    const emails = $('addEmails').value.split(/[\s,;]+/).map(x => x.trim()).filter(Boolean);
-    if (!emails.length) return show('addMsg', 'Enter at least one email.', 'err');
-    const btn = $('addBtn'); btn.disabled = true;
-    try {
-      const r = await jsonOrThrow(await api('/organizations/' + currentOrgId + '/emails', { method: 'POST', body: JSON.stringify({ emails }) }));
-      const parts = [];
-      if (r.added.length) parts.push(`${r.added.length} added`);
-      if (r.already_in_this_organization.length) parts.push(`${r.already_in_this_organization.length} already on your list`);
-      if (r.in_another_organization.length) parts.push(`${r.in_another_organization.length} belong to another organization (${r.in_another_organization.map(x => x.email).join(', ')})`);
-      if (r.already_have_account.length) parts.push(`${r.already_have_account.length} already have an Intervyx account — contact Intervyx support to attach them (${r.already_have_account.join(', ')})`);
-      if (r.invalid.length) parts.push(`${r.invalid.length} invalid (${r.invalid.join(', ')})`);
-      show('addMsg', parts.join(' · ') || 'Nothing to add.', r.added.length ? 'ok' : 'err');
-      if (r.added.length) $('addEmails').value = '';
-      await loadOrg(currentOrgId);
-    } catch (e) { show('addMsg', e.message, 'err'); }
-    btn.disabled = false;
-  }
-
-  async function removeEmail(id){
-    if (!confirm('Remove this email? The student will no longer be able to register under your organization.')) return;
-    try {
-      await jsonOrThrow(await api('/organizations/' + currentOrgId + '/emails/' + id, { method: 'DELETE' }));
-      await loadOrg(currentOrgId);
-    } catch (e) { alert(e.message); }
-  }
-
   async function removeStudent(id, name){
     if (!confirm('Remove ' + (name || 'this student') + ' from your organization?\n\nTheir account and interview history are kept, but they lose your organization\'s interview quota.')) return;
     try {

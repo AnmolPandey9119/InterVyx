@@ -162,6 +162,88 @@ function showComingSoon(feature) {
 // ────────────────────────────────────────────
 const PLAN_LABELS = { weekly: 'Weekly Plan (₹149 · 15 interviews)', monthly: 'Monthly Plan (₹499 · 60 interviews)' };
 
+// ── Coupons ──────────────────────────────────────────────
+// The browser only sends the CODE; the server works out the real price.
+const BASE_PRICE = { weekly: 149, monthly: 499 };
+let appliedCoupon = null;   // { code, percent_off, prices: { weekly: {...}, monthly: {...} } }
+
+const inr = (paise) => '₹' + (paise / 100).toLocaleString('en-IN', { minimumFractionDigits: paise % 100 ? 2 : 0, maximumFractionDigits: 2 });
+
+function setCouponMsg(text, kind) {
+  const el = document.getElementById('couponMsg');
+  el.textContent = text || '';
+  el.className = 'coupon-msg' + (kind ? ' ' + kind : '');
+}
+
+function renderPlanPrices() {
+  for (const plan of ['weekly', 'monthly']) {
+    const priceEl = document.getElementById(plan + 'Price');
+    const saveEl = document.getElementById(plan + 'Save');
+    const p = appliedCoupon && appliedCoupon.prices[plan];
+    if (p) {
+      priceEl.innerHTML = `<span class="plan-price-old">${inr(p.original_paise)}</span>${p.free ? 'FREE' : inr(p.final_paise)}`;
+      saveEl.textContent = `${p.percent_off}% off`;
+      saveEl.style.display = 'block';
+    } else {
+      priceEl.textContent = '₹' + BASE_PRICE[plan];
+      saveEl.style.display = 'none';
+    }
+  }
+}
+
+async function applyCoupon() {
+  const code = document.getElementById('couponInput').value.trim();
+  if (!code) { setCouponMsg('Enter a coupon code.', 'err'); return; }
+  const btn = document.getElementById('couponApplyBtn');
+  btn.disabled = true;
+  const results = {};
+  let firstError = null;
+  try {
+    // Check both plans: a coupon may be limited to just one of them.
+    for (const plan of ['weekly', 'monthly']) {
+      const res = await fetch(`${BACKEND_URL}/api/payments/validate-coupon`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${authToken}` },
+        body: JSON.stringify({ plan, code })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) results[plan] = data;
+      else if (!firstError) firstError = data.detail || 'Could not apply this coupon.';
+    }
+  } catch (e) {
+    firstError = 'Network error. Please try again.';
+  }
+  btn.disabled = false;
+
+  const plans = Object.keys(results);
+  if (!plans.length) {
+    appliedCoupon = null; renderPlanPrices();
+    document.getElementById('couponRemoveBtn').classList.add('hidden');
+    setCouponMsg(firstError || 'This coupon code is not valid.', 'err');
+    return;
+  }
+  const first = results[plans[0]];
+  appliedCoupon = { code: first.code, percent_off: first.percent_off, prices: {} };
+  plans.forEach(p => { appliedCoupon.prices[p] = { ...results[p] }; });
+  renderPlanPrices();
+  document.getElementById('couponInput').value = first.code;
+  document.getElementById('couponInput').disabled = true;
+  btn.classList.add('hidden');
+  document.getElementById('couponRemoveBtn').classList.remove('hidden');
+  const only = plans.length === 1 ? ` (valid for the ${plans[0]} plan only)` : '';
+  setCouponMsg(`Coupon ${first.code} applied — ${first.percent_off}% off${only}.`, 'ok');
+}
+
+function removeCoupon() {
+  appliedCoupon = null;
+  const input = document.getElementById('couponInput');
+  input.value = ''; input.disabled = false;
+  document.getElementById('couponApplyBtn').classList.remove('hidden');
+  document.getElementById('couponRemoveBtn').classList.add('hidden');
+  setCouponMsg('');
+  renderPlanPrices();
+}
+
 async function startCheckout(plan, btnEl) {
   if (btnEl) { btnEl.disabled = true; btnEl.dataset.originalText = btnEl.textContent; btnEl.textContent = 'Please wait…'; }
 
@@ -173,13 +255,29 @@ async function startCheckout(plan, btnEl) {
         'Content-Type': 'application/json',
         'Authorization': `Bearer ${authToken}`
       },
-      body: JSON.stringify({ plan })
+      body: JSON.stringify({ plan, coupon: (appliedCoupon && appliedCoupon.prices[plan]) ? appliedCoupon.code : undefined })
     });
     if (!orderRes.ok) {
       const err = await orderRes.json().catch(() => ({}));
       throw new Error(err.detail || 'Could not start checkout. Please try again.');
     }
     const order = await orderRes.json();
+
+    // 100% off coupon: the server already activated the plan — no payment popup.
+    if (order.free) {
+      if (currentUser) {
+        currentUser.subscription_plan = order.plan;
+        currentUser.subscription_active_until = order.subscription_active_until;
+        localStorage.setItem('hv_user', JSON.stringify(currentUser));
+        renderSubscriptionStatus(currentUser);
+      }
+      removeCoupon();
+      loadPaymentHistory();
+      loadDashboard();
+      showToast(`${PLAN_LABELS[plan]} activated with your coupon! 🎉`, false);
+      if (btnEl) { btnEl.disabled = false; btnEl.textContent = btnEl.dataset.originalText; }
+      return;
+    }
 
     // 2. Open Razorpay's Checkout popup with that order.
     const options = {
@@ -249,6 +347,7 @@ async function startCheckout(plan, btnEl) {
           loadPaymentHistory();
           loadDashboard(); // refresh interviews-left, banners and the "New Interview" pre-check
 
+          if (appliedCoupon) removeCoupon();
           showToast(`${PLAN_LABELS[plan]} activated! 🎉`, false);
         } catch (verifyErr) {
           // Money was captured by Razorpay but our verification failed —
@@ -473,7 +572,9 @@ async function loadPaymentHistory() {
     }
 
     bodyEl.innerHTML = transactions.map(t => {
-      const amount = `₹${(t.amount_paise / 100).toFixed(0)}`;
+      const amount = t.coupon_code
+        ? `${t.amount_paise === 0 ? 'Free' : '₹' + (t.amount_paise / 100).toFixed(0)} <small style="opacity:.6">(${escapeHtml(t.coupon_code)}${t.discount_percent ? ' · ' + t.discount_percent + '% off' : ''})</small>`
+        : `₹${(t.amount_paise / 100).toFixed(0)}`;
       const paidOn = new Date(t.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
       const validTill = new Date(t.active_until).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
       return `

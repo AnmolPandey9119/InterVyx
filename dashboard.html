@@ -219,6 +219,19 @@
     .plan-btn:hover { background: rgba(255,255,255,0.12); }
     .plan-btn.primary { background: linear-gradient(135deg, #1B6FC9, #0B2A5B); border: none; box-shadow: 0 4px 20px rgba(27,111,201,0.4); }
     .plan-btn.primary:hover { transform: translateY(-2px); box-shadow: 0 8px 30px rgba(27,111,201,0.6); }
+    .coupon-box { max-width: 620px; margin-top: 1rem; padding: 1rem 1.2rem; background: rgba(255,255,255,0.04); border: 1px dashed rgba(27,111,201,0.45); border-radius: 14px; }
+    .coupon-row { display: flex; gap: 0.6rem; flex-wrap: wrap; margin-top: 0.5rem; }
+    .coupon-row input { flex: 1; min-width: 160px; padding: 0.65rem 0.9rem; background: #fff; border: 2px solid rgba(27,111,201,0.35); border-radius: 10px; color: #0B2A5B; font-family: inherit; font-size: 0.9rem; font-weight: 600; text-transform: uppercase; letter-spacing: 1px; }
+    .coupon-row input:disabled { background: #EEF4FB; color: #0B2A5B; opacity: 1; }
+    .coupon-row input::placeholder { color: rgba(11,42,91,0.4); font-weight: 400; }
+    .coupon-row input:focus { outline: none; border-color: #1B6FC9; }
+    .coupon-row button { padding: 0.65rem 1.2rem; border-radius: 10px; border: none; cursor: pointer; font-family: inherit; font-weight: 700; font-size: 0.88rem; color: white; background: linear-gradient(135deg, #1B6FC9, #0B2A5B); }
+    .coupon-row button.ghost { background: #fff; color: #0B2A5B; border: 1px solid rgba(11,42,91,0.3); }
+    .coupon-row button.hidden { display: none; }
+    .coupon-msg { font-size: 0.82rem; margin-top: 0.55rem; min-height: 1.1em; }
+    .coupon-msg.ok { color: #15803D; font-weight: 600; } .coupon-msg.err { color: #B91C1C; font-weight: 600; }
+    .plan-price-old { font-size: 1rem; font-weight: 600; color: rgba(11,42,91,0.5); text-decoration: line-through; margin-right: 0.4rem; }
+    .plan-save { display: none; align-self: center; font-size: 0.72rem; font-weight: 800; color: #052e16; background: #86EFAC; border: 1px solid #4ADE80; padding: 0.15rem 0.6rem; border-radius: 20px; margin-bottom: 0.5rem; }
     .plans-footnote { max-width: 620px; font-size: 0.82rem; color: rgba(255,255,255,0.6); line-height: 1.6; margin-top: 1.5rem; }
 
     /* ACTIVE PLAN banner — shown at the top of Payment & Subscription
@@ -639,11 +652,22 @@
             <div class="active-plan-days" id="activePlanDays">—</div>
           </div>
 
+          <div class="coupon-box">
+            <strong style="font-size:0.9rem;">Have a coupon code?</strong>
+            <div class="coupon-row">
+              <input type="text" id="couponInput" placeholder="Enter code" maxlength="30" autocomplete="off" onkeydown="if(event.key==='Enter'){applyCoupon();}">
+              <button id="couponApplyBtn" onclick="applyCoupon()">Apply</button>
+              <button id="couponRemoveBtn" class="ghost hidden" onclick="removeCoupon()">Remove</button>
+            </div>
+            <div class="coupon-msg" id="couponMsg"></div>
+          </div>
+
           <div class="plans-grid">
             <div class="plan-card">
               <div class="plan-badge-outline">Exam-Crunch</div>
               <div class="plan-name">Weekly</div>
-              <div class="plan-price">₹149</div>
+              <div class="plan-save" id="weeklySave"></div>
+              <div class="plan-price" id="weeklyPrice">₹149</div>
               <div class="plan-cycle">7 days · 15 interviews · ~₹9.9/interview</div>
               <ul class="plan-features">
                 <li>✅ 15 interviews</li>
@@ -657,7 +681,8 @@
             <div class="plan-card featured">
               <div class="plan-badge">Best Value</div>
               <div class="plan-name">Monthly</div>
-              <div class="plan-price">₹499</div>
+              <div class="plan-save" id="monthlySave"></div>
+              <div class="plan-price" id="monthlyPrice">₹499</div>
               <div class="plan-cycle">30 days · 60 interviews · ~₹8.3/interview</div>
               <ul class="plan-features">
                 <li>✅ 60 interviews</li>

@@ -215,10 +215,42 @@ class Transaction(Base):
     status               = Column(String, default="success", nullable=False)  # only successful payments are ever stored
     active_until          = Column(DateTime, nullable=False)  # subscription_active_until AFTER this payment was applied
 
+    # Discount applied at checkout (NULL = paid full price). amount_paise above is
+    # what was actually charged, so a 100%-off coupon shows 0 here.
+    coupon_code          = Column(String, nullable=True, index=True)
+    discount_percent     = Column(Integer, nullable=True)
+
     created_at           = Column(DateTime, default=datetime.utcnow)
 
     # Relationships
     user = relationship("User", back_populates="transactions")
+
+
+# ============================================================
+# COUPON TABLE
+# Discount codes created in the admin portal and applied by students at
+# checkout (up to 100% off). The discount is always computed on the SERVER
+# from this table; the browser only sends the code.
+#   plan          : NULL = valid for every plan, or "weekly" / "monthly"
+#   max_uses      : NULL = unlimited total redemptions
+#   per_user_limit: how many times ONE student may use it (default 1)
+#   expires_at    : NULL = never expires (naive UTC like every other column)
+#   used_count    : successful redemptions (incl. 100%-off free activations)
+# ============================================================
+class Coupon(Base):
+    __tablename__ = "coupons"
+
+    id             = Column(Integer, primary_key=True, index=True)
+    code           = Column(String, unique=True, index=True, nullable=False)   # stored UPPERCASE
+    percent_off    = Column(Integer, nullable=False)                           # 1..100
+    plan           = Column(String, nullable=True)
+    is_active      = Column(Boolean, default=True, nullable=False)
+    expires_at     = Column(DateTime, nullable=True)
+    max_uses       = Column(Integer, nullable=True)
+    used_count     = Column(Integer, default=0, nullable=False)
+    per_user_limit = Column(Integer, default=1, nullable=False)
+    notes          = Column(Text, nullable=True)
+    created_at     = Column(DateTime, default=datetime.utcnow)
 
 
 # ============================================================
