@@ -24,9 +24,11 @@ from sqlalchemy.orm import Session
 from datetime import timedelta, datetime
 from typing import Optional
 import logging
+import re
+from pydantic import BaseModel
 
 import config
-from models.database import get_db, User, Interview, InterviewQuestion, Feedback, SiteVisit, Transaction, Organization, OrganizationEmail, to_utc_iso
+from models.database import get_db, User, Interview, InterviewQuestion, Feedback, SiteVisit, Transaction, Organization, OrganizationEmail, Coupon, to_utc_iso
 from models.plans import get_access, org_state, DEFAULT_ORG_INTERVIEWS_PER_STUDENT
 from models.email_utils import canonicalize_email
 from routes.email_Service import send_org_approval_email
@@ -783,7 +785,7 @@ def _looks_like_email(e: str) -> bool:
     return bool(local) and "." in domain and not domain.startswith(".") and not domain.endswith(".") and " " not in e
 
 
-def _save_allowed_emails(db: Session, org: Organization, raw_emails: list) -> dict:
+def _save_allowed_emails(db: Session, org: Organization, raw_emails: list, max_new: Optional[int] = None) -> dict:
     """Shared by the admin portal and the organization portal: saves emails as
     allowed signups for `org`. Raises 400 on empty / oversized input."""
     cleaned = []
@@ -796,7 +798,7 @@ def _save_allowed_emails(db: Session, org: Organization, raw_emails: list) -> di
     if len(cleaned) > 2000:
         raise HTTPException(status_code=400, detail="Add at most 2000 emails at a time")
 
-    added, already_here, in_other_org, invalid, has_account = [], [], [], [], []
+    added, already_here, in_other_org, invalid, has_account, over_limit = [], [], [], [], [], []
     for email in cleaned:
         if not _looks_like_email(email):
             invalid.append(email)
@@ -816,6 +818,9 @@ def _save_allowed_emails(db: Session, org: Organization, raw_emails: list) -> di
             has_account.append(email)
             continue
 
+        if max_new is not None and len(added) >= max_new:
+            over_limit.append(email)       # organization is out of seats
+            continue
         db.add(OrganizationEmail(organization_id=org.id, email=email, status="invited"))
         added.append(email)
 
@@ -826,6 +831,7 @@ def _save_allowed_emails(db: Session, org: Organization, raw_emails: list) -> di
         "in_another_organization": in_other_org,
         "invalid": invalid,
         "already_have_account": has_account,
+        "not_added_limit_reached": over_limit,
     }
 
 
@@ -1153,3 +1159,122 @@ async def delete_feedback(feedback_id: int, db: Session = Depends(get_db), _admi
     db.commit()
     logger.info(f"Admin deleted feedback {feedback_id}")
     return {"message": "Feedback deleted"}
+
+
+# ============================================================
+# COUPONS (discount codes students apply at checkout, up to 100% off)
+# ============================================================
+_COUPON_CODE_RE = re.compile(r"^[A-Z0-9_-]{3,30}$")
+
+
+class AdminCouponIn(BaseModel):
+    code: Optional[str] = None            # create only; ignored on update
+    percent_off: Optional[int] = None     # 1..100
+    plan: Optional[str] = None            # "weekly" | "monthly" | null/"" = all plans
+    expires_on: Optional[str] = None      # "YYYY-MM-DD" (valid through the end of that day, India time) | "" = never
+    max_uses: Optional[int] = None        # null/0 = unlimited
+    per_user_limit: Optional[int] = None  # default 1
+    is_active: Optional[bool] = None
+    notes: Optional[str] = None
+
+
+def _end_of_day_ist_as_utc(day: str) -> datetime:
+    try:
+        d = datetime.strptime(day, "%Y-%m-%d")
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Expiry date must look like 2026-12-31")
+    # 23:59:59 IST == 18:29:59 UTC the same day; DB stores naive UTC.
+    return d + timedelta(hours=18, minutes=29, seconds=59)
+
+
+def _coupon_row(c: Coupon) -> dict:
+    now = datetime.utcnow()
+    expired = bool(c.expires_at and c.expires_at < now)
+    exhausted = c.max_uses is not None and c.used_count >= c.max_uses
+    status = "disabled" if not c.is_active else "expired" if expired else "used up" if exhausted else "active"
+    return {
+        "id": c.id, "code": c.code, "percent_off": c.percent_off, "plan": c.plan,
+        "is_active": c.is_active, "status": status,
+        "expires_at": to_utc_iso(c.expires_at), "max_uses": c.max_uses, "used_count": c.used_count,
+        "per_user_limit": c.per_user_limit, "notes": c.notes, "created_at": to_utc_iso(c.created_at),
+    }
+
+
+def _validate_coupon_fields(percent, plan, max_uses, per_user):
+    if percent is not None and not (1 <= percent <= 100):
+        raise HTTPException(status_code=400, detail="Discount must be between 1% and 100%")
+    if plan not in (None, "weekly", "monthly"):
+        raise HTTPException(status_code=400, detail="Plan must be weekly, monthly or empty (all plans)")
+    if max_uses is not None and max_uses < 0:
+        raise HTTPException(status_code=400, detail="Max uses can't be negative")
+    if per_user is not None and per_user < 1:
+        raise HTTPException(status_code=400, detail="Uses per student must be at least 1")
+
+
+@router.get("/admin/coupons")
+async def list_coupons(db: Session = Depends(get_db), _admin=Depends(get_current_admin)):
+    return [_coupon_row(c) for c in db.query(Coupon).order_by(Coupon.id.desc()).all()]
+
+
+@router.post("/admin/coupons")
+async def create_coupon(payload: AdminCouponIn, db: Session = Depends(get_db), _admin=Depends(get_current_admin)):
+    code = (payload.code or "").strip().upper()
+    if not _COUPON_CODE_RE.match(code):
+        raise HTTPException(status_code=400, detail="Code must be 3-30 characters: letters, numbers, - or _")
+    if payload.percent_off is None:
+        raise HTTPException(status_code=400, detail="Enter the discount percentage")
+    plan = (payload.plan or "").strip().lower() or None
+    _validate_coupon_fields(payload.percent_off, plan, payload.max_uses, payload.per_user_limit)
+    if db.query(Coupon).filter(Coupon.code == code).first():
+        raise HTTPException(status_code=400, detail="A coupon with this code already exists")
+
+    c = Coupon(
+        code=code, percent_off=payload.percent_off, plan=plan,
+        expires_at=_end_of_day_ist_as_utc(payload.expires_on) if payload.expires_on else None,
+        max_uses=payload.max_uses or None,
+        per_user_limit=payload.per_user_limit or 1,
+        is_active=True if payload.is_active is None else payload.is_active,
+        notes=(payload.notes or "").strip() or None,
+    )
+    db.add(c)
+    db.commit()
+    logger.info(f"Admin created coupon {code} ({c.percent_off}%)")
+    return _coupon_row(c)
+
+
+@router.put("/admin/coupons/{coupon_id}")
+async def update_coupon(coupon_id: int, payload: AdminCouponIn, db: Session = Depends(get_db), _admin=Depends(get_current_admin)):
+    c = db.query(Coupon).filter(Coupon.id == coupon_id).first()
+    if not c:
+        raise HTTPException(status_code=404, detail="Coupon not found")
+    fields = payload.model_dump(exclude_unset=True)
+    plan = (fields.get("plan") or "").strip().lower() or None if "plan" in fields else c.plan
+    _validate_coupon_fields(fields.get("percent_off"), plan, fields.get("max_uses"), fields.get("per_user_limit"))
+
+    if "percent_off" in fields and fields["percent_off"] is not None:
+        c.percent_off = fields["percent_off"]
+    if "plan" in fields:
+        c.plan = plan
+    if "expires_on" in fields:
+        c.expires_at = _end_of_day_ist_as_utc(fields["expires_on"]) if fields["expires_on"] else None
+    if "max_uses" in fields:
+        c.max_uses = fields["max_uses"] or None
+    if "per_user_limit" in fields and fields["per_user_limit"]:
+        c.per_user_limit = fields["per_user_limit"]
+    if "is_active" in fields and fields["is_active"] is not None:
+        c.is_active = fields["is_active"]
+    if "notes" in fields:
+        c.notes = (fields["notes"] or "").strip() or None
+    db.commit()
+    return _coupon_row(c)
+
+
+@router.delete("/admin/coupons/{coupon_id}")
+async def delete_coupon(coupon_id: int, db: Session = Depends(get_db), _admin=Depends(get_current_admin)):
+    c = db.query(Coupon).filter(Coupon.id == coupon_id).first()
+    if not c:
+        raise HTTPException(status_code=404, detail="Coupon not found")
+    # Past payments keep the code as plain text on the transaction, so deleting is safe.
+    db.delete(c)
+    db.commit()
+    return {"message": "Coupon deleted"}

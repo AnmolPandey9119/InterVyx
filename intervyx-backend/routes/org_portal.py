@@ -428,7 +428,25 @@ async def org_add_emails(
     when they register; extra seats need Intervyx approval."""
     org = _own_org(ctx, org_id)
     _require_enabled(org)
-    result = _save_allowed_emails(db, org, payload.emails)
+
+    # HARD CAP: registered students + emails already added but not registered yet
+    # (their seat is reserved) can never exceed max_students. Only Intervyx admin
+    # can raise the limit.
+    max_new = None
+    if org.max_students is not None:
+        reserved = db.query(OrganizationEmail).filter(
+            OrganizationEmail.organization_id == org.id,
+            OrganizationEmail.status.in_(("invited", "approved")),
+        ).count()
+        max_new = max(0, org.max_students - len(org.members) - reserved)
+        if max_new == 0:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Your student limit ({org.max_students}) is full. Remove a student or a pending email to free a seat, or contact Intervyx to increase your limit.",
+            )
+
+    result = _save_allowed_emails(db, org, payload.emails, max_new=max_new)
+    result["seats_left"] = None if max_new is None else max_new - len(result["added"])
     logger.info(f"Org portal {ctx['email']} added {len(result['added'])} emails to organization {org.id}")
     return result
 
