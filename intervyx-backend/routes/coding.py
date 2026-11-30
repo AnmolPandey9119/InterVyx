@@ -54,6 +54,7 @@ from models.languages import (
     normalize_output, get_starter_code,
 )
 from routes.auth import get_current_user
+from models.plans import get_round_access
 from models import executor
 import random
 
@@ -371,6 +372,17 @@ def submit_code(
 
 
 # ------------------------------------------------
+# GET /coding/access -- remaining free rounds, for the setup screen
+# ------------------------------------------------
+@router.get("/coding/access")
+def coding_access(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return get_round_access(db, current_user, "coding")
+
+
+# ------------------------------------------------
 # POST /coding/start -- begin a Coding Round session
 # ------------------------------------------------
 @router.post("/coding/start")
@@ -379,6 +391,15 @@ def start_coding_round(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    # Free-tier users get 2 coding rounds total; paid/organization users
+    # are unlimited (models/plans.py -> get_round_access).
+    access = get_round_access(db, current_user, "coding")
+    if not access["can_start"]:
+        raise HTTPException(
+            status_code=402,
+            detail={"error_code": access["blocked_reason"], "message": access["message"]},
+        )
+
     count = max(1, min(payload.count or 5, 15))
 
     q = db.query(QuestionBank).filter(

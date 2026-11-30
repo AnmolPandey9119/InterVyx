@@ -52,7 +52,8 @@ Intervyx fixes that: an AI interviewer that reads your resume (and the actual jo
 - A full integrity report after every session, so you know exactly how you'd fare under exam-like conditions
 
 **Simple, Fair Pricing**
-- Free trial — 2 interviews, no card required
+- Free trial — 2 interviews, 2 coding rounds and 2 aptitude rounds (lifetime, per account), no card required
+- Coding and aptitude rounds are unlimited on Weekly/Monthly plans and for active Organization students
 - Weekly plan — ₹149 / 7 days / 15 interviews
 - Monthly plan — ₹499 / 30 days / 60 interviews
 - A plan ends when its validity ends or its interviews run out, whichever comes first; buying again while active adds both

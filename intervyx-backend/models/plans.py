@@ -21,7 +21,9 @@ from typing import Optional
 
 from sqlalchemy.orm import Session
 
-from models.database import Interview, Transaction, User, Organization
+from models.database import (
+    Interview, Transaction, User, Organization, AptitudeAttempt, CodingAttempt,
+)
 
 # ------------------------------------------------------------
 # INDIVIDUAL PLANS
@@ -37,6 +39,11 @@ PLANS = {
 
 # Free interviews every new account gets (lifetime, one-time).
 FREE_INTERVIEWS = 2
+
+# Free Aptitude / Coding rounds every free-tier account gets (lifetime,
+# one-time). Paid-plan and active-organization users are not limited.
+FREE_APTITUDE_ROUNDS = 2
+FREE_CODING_ROUNDS = 2
 
 # Default per-student interview quota when admin creates an organization
 # without specifying one.
@@ -58,6 +65,27 @@ def _count_interviews(db: Session, user_id: int, since: Optional[datetime] = Non
     if before is not None:
         q = q.filter(Interview.started_at < before)
     return q.count()
+
+
+# ------------------------------------------------------------
+# "Free window" cut-off: anything started BEFORE the user first got a
+# paid/organization benefit counts against the free quota; anything after
+# is covered by that plan. Shared by interviews and the Aptitude/Coding
+# rounds so the rule stays identical everywhere.
+# ------------------------------------------------------------
+def _free_floor(db: Session, user: User) -> Optional[datetime]:
+    floor_candidates = []
+    first_txn = (
+        db.query(Transaction)
+        .filter(Transaction.user_id == user.id)
+        .order_by(Transaction.created_at.asc())
+        .first()
+    )
+    if first_txn and first_txn.created_at:
+        floor_candidates.append(first_txn.created_at)
+    if user.organization_joined_at:
+        floor_candidates.append(user.organization_joined_at)
+    return min(floor_candidates) if floor_candidates else None
 
 
 # ------------------------------------------------------------
@@ -138,18 +166,7 @@ def get_access(db: Session, user: User) -> dict:
     # Free interviews are the ones taken BEFORE the user first got any
     # paid/organization benefit, so paid usage never eats the free quota
     # and vice-versa.
-    floor_candidates = []
-    first_txn = (
-        db.query(Transaction)
-        .filter(Transaction.user_id == user.id)
-        .order_by(Transaction.created_at.asc())
-        .first()
-    )
-    if first_txn and first_txn.created_at:
-        floor_candidates.append(first_txn.created_at)
-    if user.organization_joined_at:
-        floor_candidates.append(user.organization_joined_at)
-    floor = min(floor_candidates) if floor_candidates else None
+    floor = _free_floor(db, user)
 
     free_used = _count_interviews(db, user.id, before=floor)
     free_remaining = max(0, FREE_INTERVIEWS - free_used)
@@ -217,5 +234,58 @@ def get_access(db: Session, user: User) -> dict:
         result.update(
             blocked_reason="free_quota_exceeded",
             message=f"You've used all {FREE_INTERVIEWS} free interviews. Please purchase a plan to continue.",
+        )
+    return result
+
+
+# ------------------------------------------------------------
+# APTITUDE / CODING ROUND ACCESS
+# Free-tier users (no active paid plan, no active organization) get
+# FREE_*_ROUNDS attempts each, lifetime. Paid-plan and active-organization
+# users are unrestricted. Every started attempt counts (finished, cheating-
+# terminated or abandoned) so a user can't peek at questions and walk away
+# to keep their free attempts.
+# ------------------------------------------------------------
+_ROUND_CONFIG = {
+    "aptitude": (AptitudeAttempt, FREE_APTITUDE_ROUNDS, "Aptitude"),
+    "coding":   (CodingAttempt,   FREE_CODING_ROUNDS,   "Coding"),
+}
+
+
+def get_round_access(db: Session, user: User, kind: str) -> dict:
+    """kind = \"aptitude\" | \"coding\". Returns:
+    {can_start, unlimited, source, total, used, remaining,
+     blocked_reason, message}"""
+    model, free_total, label = _ROUND_CONFIG[kind]
+    now = datetime.utcnow()
+
+    org = org_state(db, user, now)
+    p_start, _ = personal_window(user, now)
+
+    if (org and org["is_active"]) or p_start is not None:
+        return {
+            "can_start": True, "unlimited": True,
+            "source": "organization" if (org and org["is_active"]) else "plan",
+            "total": None, "used": 0, "remaining": None,
+            "blocked_reason": None, "message": None,
+        }
+
+    q = db.query(model).filter(model.user_id == user.id)
+    floor = _free_floor(db, user)
+    if floor is not None:
+        q = q.filter(model.started_at < floor)
+    used = q.count()
+    remaining = max(0, free_total - used)
+
+    result = {
+        "can_start": remaining > 0, "unlimited": False, "source": "free",
+        "total": free_total, "used": min(used, free_total), "remaining": remaining,
+        "blocked_reason": None, "message": None,
+    }
+    if remaining == 0:
+        result.update(
+            blocked_reason=f"{kind}_trial_exhausted",
+            message=(f"You've used all {free_total} free {label} rounds. "
+                     "Please purchase a plan to continue."),
         )
     return result

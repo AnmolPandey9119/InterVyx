@@ -55,7 +55,12 @@
      });
      if (!res.ok) {
        const errBody = await res.json().catch(() => ({}));
-       throw new Error(errBody.detail || `Request failed (${res.status})`);
+       const d = errBody.detail;
+       // Plan/quota blocks (402) come back as { error_code, message }.
+       const err = new Error((d && typeof d === 'object' ? d.message : d) || `Request failed (${res.status})`);
+       if (d && typeof d === 'object') err.code = d.error_code;
+       err.status = res.status;
+       throw err;
      }
      return res.json();
    }
@@ -70,6 +75,43 @@
    // ────────────────────────────────────────────
    // Setup screen
    // ────────────────────────────────────────────
+   // ────────────────────────────────────────────
+   // Free-trial banner — free users get 2 Aptitude rounds in total.
+   // GET /api/aptitude/access tells us how many are left; paid and
+   // organization users are unlimited and see nothing. The backend
+   // enforces the limit on /start regardless of this banner.
+   // ────────────────────────────────────────────
+   async function aptRefreshAccess() {
+     try {
+       const a = await apiGet('/api/aptitude/access');
+       const host = document.getElementById('aptSetupScreen');
+       const btn = document.getElementById('aptStartBtn');
+       let banner = document.getElementById('aptTrialBanner');
+       if (!host || a.unlimited) {
+         if (banner) banner.remove();
+         return;
+       }
+       if (!banner) {
+         banner = document.createElement('div');
+         banner.id = 'aptTrialBanner';
+         banner.style.cssText = 'margin:0 0 14px;padding:12px 16px;border-radius:10px;font-size:14px;line-height:1.5;border:1px solid';
+         const card = host.querySelector('.apt-setup-card');
+         if (card) card.parentNode.insertBefore(banner, card); else host.appendChild(banner);
+       }
+       if (a.can_start) {
+         banner.style.background = 'rgba(99,102,241,.08)';
+         banner.style.borderColor = 'rgba(99,102,241,.35)';
+         banner.innerHTML = `🎟️ Free trial: <b>${a.remaining} of ${a.total}</b> Aptitude round${a.remaining === 1 ? '' : 's'} left.`;
+       } else {
+         banner.style.background = 'rgba(239,68,68,.08)';
+         banner.style.borderColor = 'rgba(239,68,68,.35)';
+         banner.innerHTML = `🔒 ${escapeHtml(a.message || 'Free Aptitude rounds used up.')} <a href="/dashboard?openPayment=1" style="font-weight:600">View plans →</a>`;
+       }
+     } catch (e) {
+       console.warn('aptitude access check failed', e);
+     }
+   }
+
    async function loadTopicsForSetup() {
      try {
        const data = await apiGet('/api/questions/topics?category=aptitude');
@@ -144,6 +186,12 @@
      } catch (err) {
        console.error(err);
        if (typeof FullscreenGuard !== 'undefined') FullscreenGuard.stop();
+       if (err.status === 402) {
+         showToast(err.message, true);
+         aptRefreshAccess();
+         setTimeout(() => { window.location.href = '/dashboard?openPayment=1'; }, 2200);
+         return;
+       }
        showToast(err.message || "Couldn't start the test. Try a different topic/difficulty.", true);
      } finally {
        btn.disabled = false;
@@ -379,9 +427,11 @@
      aptSelections = {};
      aptCurrentIndex = 0;
      showScreen('setup');
+     aptRefreshAccess();
    }
    
    // ────────────────────────────────────────────
    // Init
    // ────────────────────────────────────────────
    loadTopicsForSetup();
+   aptRefreshAccess();

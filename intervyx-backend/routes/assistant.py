@@ -70,7 +70,7 @@ to spoken answers, and speaks back in real time using voice.
 government-sector mode with domain-specific prompts.
 - Interviews can be conducted in English or Hinglish, with more Indian regional languages \
 being added.
-- Pricing: a free trial with 2 mock interviews, then a Weekly plan at ₹149 (7 days, 15 interviews) \
+- Pricing: a free trial with 2 mock interviews, 2 coding rounds and 2 aptitude rounds (one-time; free accounts cannot start more, paid plans and active organization accounts include coding and aptitude rounds), then a Weekly plan at ₹149 (7 days, 15 interviews) \
 or a Monthly plan at ₹499 (30 days, 60 interviews). Colleges, institutes and companies can also get \
 an Organization plan for their students, which is set up by the Intervyx team (not self-serve).
 - It monitors face presence, tab/window switches, background noise, and clipboard activity \

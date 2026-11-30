@@ -27,6 +27,7 @@ from sqlalchemy.orm import Session
 
 from models.database import get_db, QuestionBank, AptitudeAttempt, User, to_utc_iso
 from routes.auth import get_current_user
+from models.plans import get_round_access
 
 router = APIRouter()
 
@@ -118,6 +119,18 @@ def _build_review(a: AptitudeAttempt, db: Session) -> dict:
 
 
 # ────────────────────────────────────────────
+# GET /aptitude/access -- lets the page show remaining free tests
+# (and block the Start button) before the user even clicks it.
+# ────────────────────────────────────────────
+@router.get("/aptitude/access")
+def aptitude_access(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return get_round_access(db, current_user, "aptitude")
+
+
+# ────────────────────────────────────────────
 # POST /aptitude/start
 # ────────────────────────────────────────────
 @router.post("/aptitude/start")
@@ -126,6 +139,15 @@ def start_aptitude_test(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    # Free-tier users get 2 aptitude tests total; paid/organization users
+    # are unlimited (models/plans.py -> get_round_access).
+    access = get_round_access(db, current_user, "aptitude")
+    if not access["can_start"]:
+        raise HTTPException(
+            status_code=402,
+            detail={"error_code": access["blocked_reason"], "message": access["message"]},
+        )
+
     count = max(1, min(payload.count or 10, 50))
 
     q = db.query(QuestionBank).filter(
