@@ -21,14 +21,14 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session
-from datetime import timedelta, datetime
+from datetime import timedelta, datetime, date
 from typing import Optional
 import logging
 import re
 from pydantic import BaseModel
 
 import config
-from models.database import get_db, User, Interview, InterviewQuestion, Feedback, SiteVisit, Transaction, Organization, OrganizationEmail, Coupon, to_utc_iso
+from models.database import get_db, User, Interview, InterviewQuestion, Feedback, SiteVisit, Transaction, Organization, OrganizationEmail, Coupon, ManualRevenueEntry, to_utc_iso
 from models.plans import get_access, org_state, DEFAULT_ORG_INTERVIEWS_PER_STUDENT
 from models.email_utils import canonicalize_email
 from routes.email_Service import send_org_approval_email
@@ -1278,3 +1278,267 @@ async def delete_coupon(coupon_id: int, db: Session = Depends(get_db), _admin=De
     db.delete(c)
     db.commit()
     return {"message": "Coupon deleted"}
+
+
+
+# ============================================================
+# GST TURNOVER TRACKER
+#
+# Aggregate turnover for GST registration = everything received in the
+# financial year (April-March, IST), EXCLUDING any GST charged. We add up:
+#   1. Razorpay payments (Transaction rows), and
+#   2. Manual entries (ManualRevenueEntry) -- direct tie-ups with
+#      colleges/organizations paid outside Razorpay, plus anything else
+#      the admin wants counted.
+# Services threshold: Rs 20 lakh (normal-category state). Warning from
+# Rs 17 lakh so the GSTIN is ready before the limit is crossed.
+# ============================================================
+TURNOVER_THRESHOLD_PAISE = 20_00_000 * 100
+TURNOVER_WARN_PAISE = 17_00_000 * 100
+_IST = timedelta(hours=5, minutes=30)
+_MONTHS = ["Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec", "Jan", "Feb", "Mar"]
+_PAY_MODES = {"bank_transfer", "upi", "cheque", "cash", "other"}
+
+
+def _current_fy_start_year() -> int:
+    now_ist = datetime.utcnow() + _IST
+    return now_ist.year if now_ist.month >= 4 else now_ist.year - 1
+
+
+def _parse_day(day: str) -> date:
+    try:
+        return datetime.strptime((day or "").strip(), "%Y-%m-%d").date()
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Date must look like 2026-12-31")
+
+
+def _month_index(d: date) -> int:
+    """0 = April ... 11 = March."""
+    return (d.month - 4) % 12
+
+
+class AdminTurnoverEntryIn(BaseModel):
+    organization_id: Optional[int] = None
+    party_name: Optional[str] = None
+    amount: Optional[float] = None          # rupees, EXCLUDING GST; negative = refund
+    received_on: Optional[str] = None       # YYYY-MM-DD (IST)
+    payment_mode: Optional[str] = None
+    reference: Optional[str] = None
+    note: Optional[str] = None
+
+
+def _entry_row(e: ManualRevenueEntry) -> dict:
+    org_name = e.organization.name if e.organization else None
+    return {
+        "id": e.id,
+        "organization_id": e.organization_id,
+        "organization_name": org_name,
+        "party_name": e.party_name,
+        "label": org_name or e.party_name or "—",
+        "amount_paise": e.amount_paise,
+        "received_on": e.received_on,
+        "payment_mode": e.payment_mode,
+        "reference": e.reference,
+        "note": e.note,
+    }
+
+
+def _clean_entry_fields(db: Session, payload: AdminTurnoverEntryIn, partial: bool) -> dict:
+    """Validates + normalises the fields that were sent. For POST (partial=False)
+    amount, date and (organization or party name) are required."""
+    f = payload.model_dump(exclude_unset=True)
+    out = {}
+
+    if "amount" in f or not partial:
+        amt = f.get("amount")
+        if amt is None:
+            raise HTTPException(status_code=400, detail="Enter the amount received")
+        paise = int(round(float(amt) * 100))
+        if paise == 0:
+            raise HTTPException(status_code=400, detail="Amount can't be zero")
+        if abs(paise) > 100_00_00_000 * 100:
+            raise HTTPException(status_code=400, detail="Amount looks too large — please check it")
+        out["amount_paise"] = paise
+
+    if "received_on" in f or not partial:
+        out["received_on"] = _parse_day(f.get("received_on")).isoformat()
+
+    if "organization_id" in f:
+        oid = f.get("organization_id")
+        if oid:
+            if not db.query(Organization).filter(Organization.id == oid).first():
+                raise HTTPException(status_code=404, detail="Organization not found")
+            out["organization_id"] = oid
+        else:
+            out["organization_id"] = None
+    if "party_name" in f:
+        out["party_name"] = (f.get("party_name") or "").strip()[:150] or None
+    if "payment_mode" in f:
+        mode = (f.get("payment_mode") or "").strip().lower() or None
+        if mode and mode not in _PAY_MODES:
+            raise HTTPException(status_code=400, detail="Payment mode must be bank_transfer, upi, cheque, cash or other")
+        out["payment_mode"] = mode
+    if "reference" in f:
+        out["reference"] = (f.get("reference") or "").strip()[:120] or None
+    if "note" in f:
+        out["note"] = (f.get("note") or "").strip()[:1000] or None
+    return out
+
+
+@router.get("/admin/turnover")
+async def get_turnover(
+    fy: Optional[int] = Query(None, description="Financial year START year, e.g. 2026 = Apr 2026 - Mar 2027"),
+    include_ledger: bool = Query(False),
+    db: Session = Depends(get_db),
+    _admin=Depends(get_current_admin),
+):
+    fy = fy or _current_fy_start_year()
+    if fy < 2020 or fy > 2100:
+        raise HTTPException(status_code=400, detail="Invalid financial year")
+
+    fy_start = date(fy, 4, 1)
+    fy_end = date(fy + 1, 3, 31)
+    start_utc = datetime(fy, 4, 1) - _IST
+    end_utc = datetime(fy + 1, 4, 1) - _IST
+
+    events = []  # (day, id_for_sorting, paise, source, label, details)
+
+    txns = (
+        db.query(Transaction)
+        .filter(Transaction.created_at >= start_utc, Transaction.created_at < end_utc)
+        .all()
+    )
+    for t in txns:
+        if (t.status or "success") != "success" or not t.amount_paise:
+            continue
+        day = (t.created_at + _IST).date()
+        events.append({
+            "day": day, "sort": (0, t.id), "paise": t.amount_paise, "source": "razorpay",
+            "label": f"{(t.plan or '').title()} plan",
+            "details": t.razorpay_payment_id,
+        })
+
+    entries = (
+        db.query(ManualRevenueEntry)
+        .filter(ManualRevenueEntry.received_on >= fy_start.isoformat(),
+                ManualRevenueEntry.received_on <= fy_end.isoformat())
+        .order_by(ManualRevenueEntry.received_on.asc(), ManualRevenueEntry.id.asc())
+        .all()
+    )
+    for e in entries:
+        row = _entry_row(e)
+        events.append({
+            "day": _parse_day(e.received_on), "sort": (1, e.id), "paise": e.amount_paise,
+            "source": "manual", "label": row["label"], "details": e.reference or e.note or "",
+        })
+
+    events.sort(key=lambda x: (x["day"], x["sort"]))
+
+    online_total = sum(x["paise"] for x in events if x["source"] == "razorpay")
+    manual_total = sum(x["paise"] for x in events if x["source"] == "manual")
+    total = online_total + manual_total
+
+    # Walk the ledger in date order to find when each limit was first hit.
+    running = 0
+    warn_on = crossed_on = None
+    for x in events:
+        running += x["paise"]
+        if warn_on is None and running >= TURNOVER_WARN_PAISE:
+            warn_on = x["day"]
+        if crossed_on is None and running > TURNOVER_THRESHOLD_PAISE:
+            crossed_on = x["day"]
+
+    months = [{"month": m, "online_paise": 0, "manual_paise": 0} for m in _MONTHS]
+    for x in events:
+        key = "online_paise" if x["source"] == "razorpay" else "manual_paise"
+        months[_month_index(x["day"])][key] += x["paise"]
+
+    # Per-organization totals (manual entries only -- students' own Razorpay
+    # payments are individual purchases, not the organization's).
+    org_totals = {}
+    for e in entries:
+        if e.organization_id:
+            o = org_totals.setdefault(e.organization_id, {
+                "organization_id": e.organization_id,
+                "name": e.organization.name if e.organization else (e.party_name or "(deleted organization)"),
+                "total_paise": 0, "entries": 0,
+            })
+            o["total_paise"] += e.amount_paise
+            o["entries"] += 1
+
+    if total > TURNOVER_THRESHOLD_PAISE:
+        status = "crossed"
+    elif total >= TURNOVER_WARN_PAISE:
+        status = "warning"
+    else:
+        status = "ok"
+
+    result = {
+        "fy_start_year": fy,
+        "fy_label": f"FY {fy}-{str(fy + 1)[-2:]}",
+        "fy_from": fy_start.isoformat(),
+        "fy_to": fy_end.isoformat(),
+        "available_fys": list(range(_current_fy_start_year(), 2023, -1)),
+        "threshold_paise": TURNOVER_THRESHOLD_PAISE,
+        "warn_paise": TURNOVER_WARN_PAISE,
+        "online_paise": online_total,
+        "manual_paise": manual_total,
+        "total_paise": total,
+        "remaining_paise": max(0, TURNOVER_THRESHOLD_PAISE - total),
+        "percent_used": round(total * 100 / TURNOVER_THRESHOLD_PAISE, 1),
+        "status": status,
+        "warn_reached_on": warn_on.isoformat() if warn_on else None,
+        "crossed_on": crossed_on.isoformat() if crossed_on else None,
+        # GST law: apply for registration within 30 days of becoming liable.
+        "register_by": (crossed_on + timedelta(days=30)).isoformat() if crossed_on else None,
+        "months": months,
+        "organizations": sorted(org_totals.values(), key=lambda o: -o["total_paise"]),
+        "manual_entries": [_entry_row(e) for e in reversed(entries)],
+    }
+    if include_ledger:
+        result["ledger"] = [
+            {"date": x["day"].isoformat(), "source": x["source"], "party": x["label"],
+             "reference": x["details"], "amount_paise": x["paise"]}
+            for x in events
+        ]
+    return result
+
+
+@router.post("/admin/turnover/manual")
+async def add_turnover_entry(payload: AdminTurnoverEntryIn, db: Session = Depends(get_db), _admin=Depends(get_current_admin)):
+    fields = _clean_entry_fields(db, payload, partial=False)
+    if not fields.get("organization_id") and not fields.get("party_name"):
+        raise HTTPException(status_code=400, detail="Pick an organization or type who the payment is from")
+    if fields.get("organization_id") and not fields.get("party_name"):
+        # Snapshot the name so the record still reads correctly if the organization is deleted later.
+        fields["party_name"] = db.query(Organization).filter(Organization.id == fields["organization_id"]).first().name
+    e = ManualRevenueEntry(**fields)
+    db.add(e)
+    db.commit()
+    db.refresh(e)
+    logger.info(f"Admin added manual turnover entry #{e.id}: {e.amount_paise} paise on {e.received_on}")
+    return _entry_row(e)
+
+
+@router.put("/admin/turnover/manual/{entry_id}")
+async def update_turnover_entry(entry_id: int, payload: AdminTurnoverEntryIn, db: Session = Depends(get_db), _admin=Depends(get_current_admin)):
+    e = db.query(ManualRevenueEntry).filter(ManualRevenueEntry.id == entry_id).first()
+    if not e:
+        raise HTTPException(status_code=404, detail="Entry not found")
+    for k, v in _clean_entry_fields(db, payload, partial=True).items():
+        setattr(e, k, v)
+    if not e.organization_id and not e.party_name:
+        raise HTTPException(status_code=400, detail="Pick an organization or type who the payment is from")
+    db.commit()
+    db.refresh(e)
+    return _entry_row(e)
+
+
+@router.delete("/admin/turnover/manual/{entry_id}")
+async def delete_turnover_entry(entry_id: int, db: Session = Depends(get_db), _admin=Depends(get_current_admin)):
+    e = db.query(ManualRevenueEntry).filter(ManualRevenueEntry.id == entry_id).first()
+    if not e:
+        raise HTTPException(status_code=404, detail="Entry not found")
+    db.delete(e)
+    db.commit()
+    return {"message": "Entry deleted"}

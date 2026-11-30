@@ -254,6 +254,31 @@ class Coupon(Base):
 
 
 # ============================================================
+# MANUAL REVENUE ENTRY TABLE
+# Money Intervyx received OUTSIDE Razorpay (direct tie-ups with colleges /
+# organizations paid by bank transfer, UPI, cheque...). Razorpay payments
+# already live in `transactions`; this table lets the admin record the rest
+# so the GST turnover tracker (Admin -> Turnover) sees ALL turnover.
+# Amounts are stored EXCLUDING GST, in paise. A negative amount records a
+# refund / credit note. `received_on` is the IST calendar date (YYYY-MM-DD).
+# ============================================================
+class ManualRevenueEntry(Base):
+    __tablename__ = "manual_revenue_entries"
+
+    id              = Column(Integer, primary_key=True, index=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id", ondelete="SET NULL"), nullable=True, index=True)
+    party_name      = Column(String, nullable=True)     # free text when it isn't a registered organization
+    amount_paise    = Column(Integer, nullable=False)
+    received_on     = Column(String, nullable=False, index=True)
+    payment_mode    = Column(String, nullable=True)     # bank_transfer | upi | cheque | cash | other
+    reference       = Column(String, nullable=True)     # UTR / cheque no. / invoice no.
+    note            = Column(Text, nullable=True)
+    created_at      = Column(DateTime, default=datetime.utcnow)
+
+    organization = relationship("Organization")
+
+
+# ============================================================
 # OTP VERIFICATION TABLE
 # One active row per (email, purpose). Used for:
 #   - "register"        -> verifying email right after signup

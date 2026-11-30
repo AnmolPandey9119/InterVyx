@@ -101,6 +101,19 @@
   .icon-btn.danger:hover{background:rgba(239,68,68,0.25);}
   .empty-state{text-align:center;padding:3rem 1rem;color:rgba(255,255,255,0.4);}
 
+
+  /* ---------- TURNOVER / GST TRACKER ---------- */
+  .to-banner{border-radius:14px;padding:1rem 1.25rem;margin-bottom:1.25rem;font-size:0.92rem;line-height:1.55;border:1px solid;}
+  .to-banner.ok{background:rgba(34,197,94,0.08);border-color:rgba(34,197,94,0.3);color:#86efac;}
+  .to-banner.warning{background:rgba(250,204,21,0.1);border-color:rgba(250,204,21,0.4);color:#fde047;}
+  .to-banner.crossed{background:rgba(239,68,68,0.12);border-color:rgba(239,68,68,0.45);color:#fca5a5;}
+  .to-bar-wrap{position:relative;height:16px;background:rgba(255,255,255,0.08);border-radius:999px;margin:0.5rem 0 0.35rem;overflow:visible;}
+  .to-bar{height:100%;border-radius:999px;background:linear-gradient(90deg,#22c55e,#facc15 85%,#ef4444);max-width:100%;transition:width .4s ease;}
+  .to-mark{position:absolute;top:-4px;bottom:-4px;width:2px;background:rgba(255,255,255,0.7);}
+  .to-bar-legend{display:flex;justify-content:space-between;font-size:0.75rem;color:rgba(255,255,255,0.5);margin-bottom:1.25rem;}
+  .to-section{font-size:1rem;font-weight:800;margin:1.5rem 0 0.75rem;}
+  .to-neg{color:#f87171;}
+
   /* ---------- MOBILE ---------- */
   @media (max-width:640px){
     .topbar{padding:0.9rem 1rem;}
@@ -199,6 +212,7 @@
     <div class="tab" data-view="requests">Requests <span class="pill pill-orange" id="reqBadge" style="display:none;margin-left:0.35rem;padding:0.05rem 0.5rem;">0</span></div>
     <div class="tab" data-view="interviews">Interviews</div>
     <div class="tab" data-view="coupons">Coupons</div>
+    <div class="tab" data-view="turnover">💰 Turnover</div>
   </div>
 
   <div class="content">
@@ -278,6 +292,72 @@
         </table>
       </div>
       <div class="empty-state" id="couponsEmpty" style="display:none;">No coupons yet. Create one above.</div>
+    </div>
+
+    <!-- TURNOVER / GST TRACKER -->
+    <div class="view" id="view-turnover">
+      <div class="toolbar">
+        <div class="muted">GST turnover tracker — Razorpay payments + direct tie-ups you add below. Registration is needed once the financial-year total crosses ₹20 lakh (services, normal-category state).</div>
+        <div style="display:flex;gap:0.5rem;align-items:center;">
+          <select class="search-input" id="toFy" style="width:auto;"></select>
+          <button class="btn refresh-btn" id="refreshTurnover">Refresh</button>
+          <button class="btn refresh-btn" id="exportTurnover">Export CSV</button>
+        </div>
+      </div>
+
+      <div class="to-banner ok" id="toBanner"></div>
+      <div id="toBarArea"></div>
+      <div class="stat-grid" id="toStats"></div>
+
+      <div class="to-section">Add a direct payment (outside Razorpay)</div>
+      <div class="modal" style="max-width:none;margin-bottom:1.25rem;box-shadow:none;">
+        <div class="field-hint" style="margin:0 0 0.9rem;">Enter the amount <strong>excluding GST</strong> (before you're GST-registered, that's simply what you received). Use a negative amount for a refund. Anything else earned on the same PAN (other freelance/client work) also counts toward the ₹20 lakh — add it here with a name like "Other income".</div>
+        <div class="field-row">
+          <div class="field"><label>Organization (tie-up)</label>
+            <select id="toOrg"><option value="">— Not a registered organization —</option></select></div>
+          <div class="field"><label>Or paid by (name)</label><input type="text" id="toParty" maxlength="150" placeholder="e.g. XYZ University / Other income"></div>
+        </div>
+        <div class="field-row">
+          <div class="field"><label>Amount received (₹, excl. GST)</label><input type="number" step="0.01" id="toAmount" placeholder="e.g. 150000"></div>
+          <div class="field"><label>Date received</label><input type="date" id="toDate"></div>
+        </div>
+        <div class="field-row">
+          <div class="field"><label>Payment mode</label>
+            <select id="toMode"><option value="">—</option><option value="bank_transfer">Bank transfer</option><option value="upi">UPI</option><option value="cheque">Cheque</option><option value="cash">Cash</option><option value="other">Other</option></select></div>
+          <div class="field"><label>Reference (UTR / cheque / invoice no.)</label><input type="text" id="toRef" maxlength="120"></div>
+        </div>
+        <div class="field"><label>Note</label><input type="text" id="toNote" maxlength="1000" placeholder="e.g. 200 seats × 60 interviews, annual plan"></div>
+        <div style="display:flex;gap:0.6rem;">
+          <button class="btn btn-save" id="toSave">Add entry</button>
+          <button class="btn btn-secondary" id="toCancel" style="display:none;">Cancel edit</button>
+        </div>
+      </div>
+
+      <div class="to-section">Direct payments recorded</div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Date</th><th>From</th><th>Amount</th><th>Mode</th><th>Reference</th><th>Note</th><th>Actions</th></tr></thead>
+          <tbody id="toEntriesTbody"></tbody>
+        </table>
+      </div>
+      <div class="empty-state" id="toEntriesEmpty" style="display:none;">No direct payments recorded for this financial year.</div>
+
+      <div class="to-section">By organization (direct tie-ups)</div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Organization</th><th>Entries</th><th>Total received</th></tr></thead>
+          <tbody id="toOrgsTbody"></tbody>
+        </table>
+      </div>
+      <div class="empty-state" id="toOrgsEmpty" style="display:none;">No organization payments recorded yet.</div>
+
+      <div class="to-section">Month by month</div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Month</th><th>Razorpay</th><th>Direct</th><th>Total</th></tr></thead>
+          <tbody id="toMonthsTbody"></tbody>
+        </table>
+      </div>
     </div>
 
     <!-- REGISTRATION REQUESTS (students blocked because their college is full) -->
@@ -542,6 +622,7 @@ function togglePasswordVisibility(inputId, toggleEl) {
       $('view-' + tab.dataset.view).classList.add('active');
       if (tab.dataset.view === 'requests') loadRequests();
       if (tab.dataset.view === 'coupons') loadCoupons();
+      if (tab.dataset.view === 'turnover') loadTurnover();
     });
   });
 
@@ -1148,6 +1229,172 @@ function togglePasswordVisibility(inputId, toggleEl) {
     catch (ex) { showToast(ex.message, true); }
   }
 
+  // ---------- TURNOVER / GST TRACKER ----------
+  let toFy = null;            // selected financial-year start year (null = server's current FY)
+  let toEditingId = null;
+  let toEntries = [];
+
+  const inr = (paise) => {
+    const neg = paise < 0;
+    const v = Math.abs(paise) / 100;
+    return (neg ? '-' : '') + '₹' + v.toLocaleString('en-IN', { maximumFractionDigits: 2, minimumFractionDigits: v % 1 ? 2 : 0 });
+  };
+  const fmtDay = (iso) => {
+    if (!iso) return '—';
+    const [y, m, d] = iso.split('-').map(Number);
+    return new Date(y, m - 1, d).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+  };
+  const MODE_LABEL = { bank_transfer: 'Bank transfer', upi: 'UPI', cheque: 'Cheque', cash: 'Cash', other: 'Other' };
+
+  function fillTurnoverOrgSelect(){
+    const sel = $('toOrg');
+    const keep = sel.value;
+    sel.innerHTML = '<option value="">— Not a registered organization —</option>' +
+      (currentOrgs || []).map(o => `<option value="${o.id}">${escapeHtml(o.name)}</option>`).join('');
+    sel.value = keep;
+  }
+
+  async function loadTurnover(){
+    try {
+      if (!currentOrgs || !currentOrgs.length) await loadOrgs();
+      fillTurnoverOrgSelect();
+      const t = await api('/admin/turnover' + (toFy ? '?fy=' + toFy : ''));
+      toFy = t.fy_start_year;
+      toEntries = t.manual_entries;
+
+      $('toFy').innerHTML = t.available_fys.map(y =>
+        `<option value="${y}" ${y === t.fy_start_year ? 'selected' : ''}>FY ${y}-${String(y + 1).slice(-2)}</option>`).join('');
+
+      const pct = t.percent_used;
+      let msg;
+      if (t.status === 'crossed') {
+        msg = `🚨 <strong>₹20 lakh crossed${t.crossed_on ? ' on ' + fmtDay(t.crossed_on) : ''}.</strong> GST registration is now due — apply on the GST portal by <strong>${fmtDay(t.register_by)}</strong> (30 days from crossing). Talk to your CA about invoices for payments received since the crossing date.`;
+      } else if (t.status === 'warning') {
+        msg = `⚠️ <strong>${pct}% of the ₹20 lakh limit used</strong>${t.warn_reached_on ? ' (₹17 lakh reached on ' + fmtDay(t.warn_reached_on) + ')' : ''}. Only ${inr(t.remaining_paise)} left — start your GST registration now so the GSTIN is ready in time.`;
+      } else {
+        msg = `✅ <strong>${pct}% of the ₹20 lakh limit used</strong> in ${escapeHtml(t.fy_label)}. ${inr(t.remaining_paise)} to go. GST registration isn't required yet.`;
+      }
+      $('toBanner').className = 'to-banner ' + t.status;
+      $('toBanner').innerHTML = msg;
+
+      const warnPct = (t.warn_paise * 100 / t.threshold_paise);
+      $('toBarArea').innerHTML = `
+        <div class="to-bar-wrap">
+          <div class="to-bar" style="width:${Math.min(100, Math.max(0, pct))}%"></div>
+          <div class="to-mark" style="left:${warnPct}%" title="₹17 lakh warning"></div>
+        </div>
+        <div class="to-bar-legend"><span>₹0</span><span>₹17L warning</span><span>₹20L limit</span></div>`;
+
+      $('toStats').innerHTML = `
+        <div class="stat-card"><div class="stat-num">${inr(t.total_paise)}</div><div class="stat-label">Total turnover ${escapeHtml(t.fy_label)}</div></div>
+        <div class="stat-card"><div class="stat-num">${inr(t.online_paise)}</div><div class="stat-label">💳 Razorpay (plans)</div></div>
+        <div class="stat-card"><div class="stat-num">${inr(t.manual_paise)}</div><div class="stat-label">🏢 Direct / manual</div></div>
+        <div class="stat-card"><div class="stat-num">${inr(t.remaining_paise)}</div><div class="stat-label">Left before ₹20 lakh</div></div>`;
+
+      $('toEntriesTbody').innerHTML = t.manual_entries.map(e => `
+        <tr>
+          <td>${fmtDay(e.received_on)}</td>
+          <td><strong>${escapeHtml(e.label)}</strong>${e.organization_id ? ' <span class="pill pill-blue">org</span>' : ''}</td>
+          <td class="${e.amount_paise < 0 ? 'to-neg' : ''}">${inr(e.amount_paise)}</td>
+          <td>${escapeHtml(MODE_LABEL[e.payment_mode] || '—')}</td>
+          <td>${escapeHtml(e.reference || '—')}</td>
+          <td class="muted">${escapeHtml(e.note || '')}</td>
+          <td class="row-actions">
+            <button class="btn icon-btn" onclick="HVAdmin.editTurnover(${e.id})">Edit</button>
+            <button class="btn icon-btn danger" onclick="HVAdmin.deleteTurnover(${e.id})">Delete</button>
+          </td>
+        </tr>`).join('');
+      $('toEntriesEmpty').style.display = t.manual_entries.length ? 'none' : 'block';
+
+      $('toOrgsTbody').innerHTML = t.organizations.map(o => `
+        <tr><td><strong>${escapeHtml(o.name)}</strong></td><td>${o.entries}</td><td>${inr(o.total_paise)}</td></tr>`).join('');
+      $('toOrgsEmpty').style.display = t.organizations.length ? 'none' : 'block';
+
+      $('toMonthsTbody').innerHTML = t.months.map(m => `
+        <tr><td>${m.month}</td><td>${inr(m.online_paise)}</td><td>${inr(m.manual_paise)}</td><td><strong>${inr(m.online_paise + m.manual_paise)}</strong></td></tr>`).join('');
+    } catch (ex) { showToast(ex.message, true); }
+  }
+
+  function resetTurnoverForm(){
+    toEditingId = null;
+    ['toParty','toAmount','toRef','toNote'].forEach(id => $(id).value = '');
+    $('toOrg').value = '';
+    $('toMode').value = '';
+    $('toDate').value = new Date().toISOString().slice(0, 10);
+    $('toSave').textContent = 'Add entry';
+    $('toCancel').style.display = 'none';
+  }
+
+  function editTurnover(id){
+    const e = toEntries.find(x => x.id === id);
+    if (!e) return;
+    toEditingId = id;
+    fillTurnoverOrgSelect();
+    $('toOrg').value = e.organization_id || '';
+    $('toParty').value = e.organization_id ? '' : (e.party_name || '');
+    $('toAmount').value = e.amount_paise / 100;
+    $('toDate').value = e.received_on;
+    $('toMode').value = e.payment_mode || '';
+    $('toRef').value = e.reference || '';
+    $('toNote').value = e.note || '';
+    $('toSave').textContent = 'Save changes';
+    $('toCancel').style.display = '';
+    $('toAmount').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+
+  async function deleteTurnover(id){
+    if (!confirm('Delete this payment record? It will no longer count toward your turnover.')) return;
+    try { await api('/admin/turnover/manual/' + id, { method: 'DELETE' }); showToast('Entry deleted'); if (toEditingId === id) resetTurnoverForm(); loadTurnover(); }
+    catch (ex) { showToast(ex.message, true); }
+  }
+
+  $('toSave').addEventListener('click', async () => {
+    const btn = $('toSave'); btn.disabled = true;
+    try {
+      const body = {
+        organization_id: $('toOrg').value ? parseInt($('toOrg').value, 10) : null,
+        party_name: $('toParty').value.trim() || null,
+        amount: $('toAmount').value === '' ? null : parseFloat($('toAmount').value),
+        received_on: $('toDate').value,
+        payment_mode: $('toMode').value || null,
+        reference: $('toRef').value.trim() || null,
+        note: $('toNote').value.trim() || null,
+      };
+      if (toEditingId) {
+        await api('/admin/turnover/manual/' + toEditingId, { method: 'PUT', body: JSON.stringify(body) });
+        showToast('Entry updated');
+      } else {
+        await api('/admin/turnover/manual', { method: 'POST', body: JSON.stringify(body) });
+        showToast('Entry added');
+      }
+      resetTurnoverForm();
+      loadTurnover();
+    } catch (ex) { showToast(ex.message, true); }
+    btn.disabled = false;
+  });
+  $('toCancel').addEventListener('click', resetTurnoverForm);
+  $('toFy').addEventListener('change', () => { toFy = parseInt($('toFy').value, 10); loadTurnover(); });
+  $('refreshTurnover').addEventListener('click', loadTurnover);
+
+  // CSV of every counted payment (Razorpay + direct) for the selected FY — handy for your CA.
+  $('exportTurnover').addEventListener('click', async () => {
+    try {
+      const t = await api('/admin/turnover?include_ledger=1' + (toFy ? '&fy=' + toFy : ''));
+      const q = (v) => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+      const rows = [['Date', 'Source', 'From / Plan', 'Reference', 'Amount (INR, excl. GST)']].concat(
+        t.ledger.map(r => [r.date, r.source === 'razorpay' ? 'Razorpay' : 'Direct', r.party, r.reference, (r.amount_paise / 100).toFixed(2)]));
+      rows.push(['', '', '', 'TOTAL', (t.total_paise / 100).toFixed(2)]);
+      const blob = new Blob([rows.map(r => r.map(q).join(',')).join('\n')], { type: 'text/csv;charset=utf-8' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `intervyx-turnover-${t.fy_label.replace(' ', '-')}.csv`;
+      document.body.appendChild(a); a.click(); a.remove();
+      URL.revokeObjectURL(a.href);
+    } catch (ex) { showToast(ex.message, true); }
+  });
+
+  resetTurnoverForm();
+
   // ---------- INTERVIEWS ----------
   function renderInterviews(list){
     $('interviewsTbody').innerHTML = list.map(i => `
@@ -1317,7 +1564,7 @@ function togglePasswordVisibility(inputId, toggleEl) {
   }
 
   // expose the handful of functions used via inline onclick=""
-  window.HVAdmin = { openOrg, removeOrgStudent, removeOrgEmail, approveRequest, rejectRequest, openUser, quickDeleteUser, openInterview, quickDeleteInterview, deleteQuestion, deleteFeedback, toggleCoupon, deleteCoupon };
+  window.HVAdmin = { openOrg, removeOrgStudent, removeOrgEmail, approveRequest, rejectRequest, openUser, quickDeleteUser, openInterview, quickDeleteInterview, deleteQuestion, deleteFeedback, toggleCoupon, deleteCoupon, editTurnover, deleteTurnover };
 
   // ---------- INIT ----------
   if (adminToken) {
