@@ -52,6 +52,12 @@ router = APIRouter()
 
 RAZORPAY_API_BASE = "https://api.razorpay.com/v1"
 
+def _razorpay_is_live() -> bool:
+    """True when the configured Razorpay key is a LIVE key (rzp_live_...).
+    Stamped on every Transaction so test-mode payments never count as revenue."""
+    return (os.environ.get("RAZORPAY_KEY_ID") or "").strip().startswith("rzp_live_")
+
+
 def _razorpay_auth():
     key_id = os.environ.get("RAZORPAY_KEY_ID")
     key_secret = os.environ.get("RAZORPAY_KEY_SECRET")
@@ -265,6 +271,7 @@ def _activate_subscription(db: Session, user: User, plan: str, order_id: str, pa
         razorpay_order_id=order_id,
         razorpay_payment_id=payment_id,
         status="success",
+        is_live=_razorpay_is_live(),
         active_until=user.subscription_active_until
     ))
     db.commit()

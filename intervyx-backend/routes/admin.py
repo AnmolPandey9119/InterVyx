@@ -1286,7 +1286,8 @@ async def delete_coupon(coupon_id: int, db: Session = Depends(get_db), _admin=De
 #
 # Aggregate turnover for GST registration = everything received in the
 # financial year (April-March, IST), EXCLUDING any GST charged. We add up:
-#   1. Razorpay payments (Transaction rows), and
+#   1. LIVE Razorpay payments (Transaction rows with is_live = True; test-key
+#      payments are excluded), and
 #   2. Manual entries (ManualRevenueEntry) -- direct tie-ups with
 #      colleges/organizations paid outside Razorpay, plus anything else
 #      the admin wants counted.
@@ -1408,8 +1409,16 @@ async def get_turnover(
         .filter(Transaction.created_at >= start_utc, Transaction.created_at < end_utc)
         .all()
     )
+    test_excluded_count = 0
+    test_excluded_paise = 0
     for t in txns:
         if (t.status or "success") != "success" or not t.amount_paise:
+            continue
+        if t.is_live is not True:
+            # Taken with Razorpay TEST keys (or before live/test was tracked):
+            # not real money, so it must not count toward GST turnover.
+            test_excluded_count += 1
+            test_excluded_paise += t.amount_paise
             continue
         day = (t.created_at + _IST).date()
         events.append({
@@ -1482,6 +1491,8 @@ async def get_turnover(
         "threshold_paise": TURNOVER_THRESHOLD_PAISE,
         "warn_paise": TURNOVER_WARN_PAISE,
         "online_paise": online_total,
+        "test_excluded_count": test_excluded_count,
+        "test_excluded_paise": test_excluded_paise,
         "manual_paise": manual_total,
         "total_paise": total,
         "remaining_paise": max(0, TURNOVER_THRESHOLD_PAISE - total),

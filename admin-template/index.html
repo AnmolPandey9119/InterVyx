@@ -297,7 +297,7 @@
     <!-- TURNOVER / GST TRACKER -->
     <div class="view" id="view-turnover">
       <div class="toolbar">
-        <div class="muted">GST turnover tracker — Razorpay payments + direct tie-ups you add below. Registration is needed once the financial-year total crosses ₹20 lakh (services, normal-category state).</div>
+        <div class="muted">GST turnover tracker — live Razorpay payments (test-mode payments are ignored) + direct tie-ups you add below. Registration is needed once the financial-year total crosses ₹20 lakh (services, normal-category state).</div>
         <div style="display:flex;gap:0.5rem;align-items:center;">
           <select class="search-input" id="toFy" style="width:auto;"></select>
           <button class="btn refresh-btn" id="refreshTurnover">Refresh</button>
@@ -1274,6 +1274,9 @@ function togglePasswordVisibility(inputId, toggleEl) {
       } else {
         msg = `✅ <strong>${pct}% of the ₹20 lakh limit used</strong> in ${escapeHtml(t.fy_label)}. ${inr(t.remaining_paise)} to go. GST registration isn't required yet.`;
       }
+      if (t.test_excluded_count) {
+        msg += `<br><span style="opacity:.8;font-size:.85em;">ℹ️ ${t.test_excluded_count} test-mode payment${t.test_excluded_count === 1 ? '' : 's'} (${inr(t.test_excluded_paise)}) ignored — only payments taken with live Razorpay keys count.</span>`;
+      }
       $('toBanner').className = 'to-banner ' + t.status;
       $('toBanner').innerHTML = msg;
 
@@ -1287,7 +1290,7 @@ function togglePasswordVisibility(inputId, toggleEl) {
 
       $('toStats').innerHTML = `
         <div class="stat-card"><div class="stat-num">${inr(t.total_paise)}</div><div class="stat-label">Total turnover ${escapeHtml(t.fy_label)}</div></div>
-        <div class="stat-card"><div class="stat-num">${inr(t.online_paise)}</div><div class="stat-label">💳 Razorpay (plans)</div></div>
+        <div class="stat-card"><div class="stat-num">${inr(t.online_paise)}</div><div class="stat-label">💳 Razorpay (live)</div></div>
         <div class="stat-card"><div class="stat-num">${inr(t.manual_paise)}</div><div class="stat-label">🏢 Direct / manual</div></div>
         <div class="stat-card"><div class="stat-num">${inr(t.remaining_paise)}</div><div class="stat-label">Left before ₹20 lakh</div></div>`;
 

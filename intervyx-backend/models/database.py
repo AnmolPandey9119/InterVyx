@@ -220,6 +220,11 @@ class Transaction(Base):
     coupon_code          = Column(String, nullable=True, index=True)
     discount_percent     = Column(Integer, nullable=True)
 
+    # True  = taken with LIVE Razorpay keys (rzp_live_...), i.e. real revenue.
+    # False = taken with TEST keys. NULL  = recorded before this column existed
+    # (treated as test: the GST turnover tracker only counts is_live == True).
+    is_live              = Column(Boolean, nullable=True)
+
     created_at           = Column(DateTime, default=datetime.utcnow)
 
     # Relationships
