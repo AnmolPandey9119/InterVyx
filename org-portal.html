@@ -2,7 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#061A3E">
 <meta name="robots" content="noindex, nofollow">
 <title>Intervyx Organization Portal</title>
 <link rel="icon" type="image/x-icon" href="/assets/favicon.ico">
@@ -127,6 +128,115 @@
   .ov-list .c{color:rgba(255,255,255,0.5);flex:none;}
   .ov-list button.name-link{font-size:0.84rem;}
   .foot{margin-top:1rem;font-size:0.76rem;color:rgba(255,255,255,0.45);line-height:1.5;}
+
+  /* =====================================================================
+     MOBILE-FIRST LAYER  (kept last so it wins over the base rules above)
+     - students table becomes one card per student (labels from the <th>s)
+     - student report drawer goes full-screen with swipeable tabs
+     - 16px inputs (no iOS zoom) and 44px touch targets
+     ===================================================================== */
+  html{-webkit-text-size-adjust:100%;}
+  .btn,.tab,.rm-btn,.name-link,.chip button{touch-action:manipulation;-webkit-tap-highlight-color:transparent;}
+  .sort-row{display:none;}
+
+  @media (max-width:768px){
+    body{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right);}
+    input,select,textarea{font-size:16px !important;}
+    .btn{min-height:46px;}
+    .field input{min-height:48px;}
+
+    /* login / setup */
+    .auth-wrap{align-items:flex-start;padding:1rem;padding-top:8vh;min-height:100vh;min-height:100dvh;}
+    .card{padding:1.5rem;border-radius:20px;}
+    .title{font-size:1.35rem;}
+    .links{flex-direction:column;gap:0.8rem;}
+    .links a{padding:0.35rem 0;}
+
+    /* header */
+    .topbar{padding:0.75rem 1rem;flex-wrap:nowrap;position:sticky;top:0;z-index:30;backdrop-filter:blur(14px);background:rgba(6,26,62,0.92);}
+    .brand{font-size:0.95rem;min-width:0;}
+    .who{display:none;}
+    .btn.ghost{min-height:44px;padding:0.55rem 0.95rem;}
+    .page{padding:1rem 1rem calc(2rem + env(safe-area-inset-bottom));}
+    .org-head{flex-direction:column;gap:0.75rem;margin-bottom:1rem;}
+    .org-head h1{font-size:1.25rem;line-height:1.3;}
+    #orgPickerWrap,#orgPickerWrap select{width:100%;}
+    select{min-height:46px;}
+
+    /* stat cards: 2 up, a lone last card spans the row */
+    .stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:0.65rem;margin-bottom:1rem;}
+    .stats > :last-child:nth-child(odd){grid-column:1 / -1;}
+    .stat{padding:0.85rem 0.95rem;}
+    .stat .n{font-size:1.4rem;}
+    .reg-note{font-size:0.8rem;padding:0.7rem 0.85rem;}
+
+    /* add-students panel */
+    .panel{padding:1rem;border-radius:14px;}
+    .panel textarea{min-height:110px;}
+    .panel .row .btn,#addBtn{width:100% !important;}
+    .chip{font-size:0.8rem;}
+    .chip button,.rm-btn{min-height:36px;padding:0.35rem 0.85rem;}
+
+    /* toolbar */
+    .toolbar{gap:0.6rem;}
+    .toolbar input{flex:1 1 100%;min-width:0;min-height:48px;}
+    .toolbar .btn.ghost{flex:1 1 calc(50% - 0.3rem);width:auto;font-size:0.82rem;padding:0.6rem 0.5rem;line-height:1.25;}
+    .sort-row{display:flex;gap:0.5rem;flex:1 1 100%;}
+    .sort-row select{flex:1;min-width:0;}
+    .sort-row .btn{flex:none;width:52px;padding:0;}
+
+    /* students table -> cards */
+    .table-wrap{overflow:visible;background:none;border:0;border-radius:0;}
+    table{min-width:0 !important;display:block;}
+    thead{display:none;}
+    tbody{display:block;}
+    tbody tr{display:block;background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.12);
+             border-radius:14px;padding:0.3rem 0.95rem;margin-bottom:0.7rem;}
+    tbody td{display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:0.55rem 0;
+             border-bottom:1px dashed rgba(255,255,255,0.1);white-space:normal;text-align:right;
+             overflow-wrap:anywhere;font-size:0.88rem;}
+    tbody td:last-child{border-bottom:0;}
+    tr:last-child td{border-bottom:1px dashed rgba(255,255,255,0.1);}
+    tr:last-child td:last-child{border-bottom:0;}
+    tbody td::before{content:attr(data-label);flex:none;max-width:44%;text-align:left;font-size:0.68rem;font-weight:700;
+                     text-transform:uppercase;letter-spacing:0.04em;color:rgba(255,255,255,0.5);}
+    tbody td[data-label=""]::before{display:none;}
+    tbody td.span-row{display:block;text-align:center;padding:1.25rem 0;border:0;}
+    tbody td.span-row::before{display:none;}
+    /* first cell = the student's name, shown as the card title */
+    tbody td:first-child:not(.span-row){justify-content:flex-start;text-align:left;font-size:1rem;
+             padding:0.7rem 0 0.65rem;border-bottom:1px solid rgba(255,255,255,0.16);}
+    tbody td:first-child:not(.span-row)::before{display:none;}
+    tbody td:first-child .name-link{font-size:1.02rem;text-align:left;min-height:32px;}
+    /* last cell = Remove button, full width */
+    tbody td.cell-actions{display:block;padding:0.7rem 0 0.55rem;}
+    tbody td.cell-actions::before{display:none;}
+    tbody td.cell-actions .rm-btn{width:100%;min-height:44px;font-size:0.85rem;}
+    td.num{text-align:right;}
+    .empty{padding:2rem 1rem;}
+
+    /* student report drawer: full screen */
+    .drawer{width:100%;border-left:0;padding:0 1rem calc(3rem + env(safe-area-inset-bottom));}
+    .drawer-head{position:sticky;top:0;z-index:5;background:#0b1f44;padding:0.9rem 0 0.7rem;margin-bottom:0.5rem;
+                 border-bottom:1px solid rgba(255,255,255,0.1);}
+    .drawer-head h2{font-size:1.1rem;}
+    .drawer-head .btn.ghost{flex:none;}
+    .tabs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;
+          margin:0 -1rem 1rem;padding:0.2rem 1rem 0.7rem;}
+    .tabs::-webkit-scrollbar{display:none;}
+    .tab{flex:0 0 auto;white-space:nowrap;min-height:42px;padding:0.5rem 1rem;}
+    .grid2{grid-template-columns:repeat(2,minmax(0,1fr));}
+    .ov-grid{grid-template-columns:1fr;}
+    .bar-row .lbl{width:78px;}
+    .item > summary{padding:0.8rem 0.9rem;min-height:44px;align-items:center;}
+    pre.code{font-size:0.74rem;max-height:260px;}
+  }
+
+  @media (max-width:380px){
+    .stats{grid-template-columns:1fr;}
+    .stats > :last-child:nth-child(odd){grid-column:auto;}
+    .toolbar .btn.ghost{flex:1 1 100%;}
+  }
 </style>
 </head>
 <body>
@@ -222,6 +332,10 @@
 
     <div class="toolbar">
       <input id="search" type="search" placeholder="Search by name or email…" oninput="renderTable()">
+      <div class="sort-row" id="sortRow">
+        <select id="sortSel" aria-label="Sort students by" onchange="sortFromSelect(this.value)"></select>
+        <button class="btn ghost" id="sortDirBtn" onclick="toggleSortDir()" aria-label="Reverse sort order">&#8593;</button>
+      </div>
       <button class="btn ghost" onclick="downloadFile('export.xlsx', 'xlsxBtn')" id="xlsxBtn" title="Summary, students, interviews, coding and aptitude in one Excel file">&#8681; Download Excel (full)</button>
       <button class="btn ghost" onclick="downloadFile('export.csv', 'csvBtn')" id="csvBtn">&#8681; Download CSV</button>
     </div>
@@ -432,8 +546,21 @@
     $('thead').innerHTML = COLS.map(c =>
       c.k === '_actions' ? '<th></th>' : `<th class="${c.num ? 'num' : ''}" onclick="sortBy('${c.k}')">${esc(c.label)}${sortKey === c.k ? `<span class="arr">${sortDir > 0 ? '▲' : '▼'}</span>` : ''}</th>`
     ).join('');
+    syncSortUI();
   }
   function sortBy(k){ sortDir = (sortKey === k) ? -sortDir : 1; sortKey = k; renderHead(); renderTable(); }
+
+  // Mobile has no table header to tap, so a "Sort by" select + direction button do the same job.
+  function syncSortUI(){
+    const sel = $('sortSel'); if (!sel) return;
+    if (!sel.options.length) {
+      sel.innerHTML = COLS.filter(c => c.k !== '_actions').map(c => `<option value="${c.k}">Sort: ${esc(c.label)}</option>`).join('');
+    }
+    sel.value = sortKey;
+    $('sortDirBtn').innerHTML = sortDir > 0 ? '&#8593;' : '&#8595;';
+  }
+  function sortFromSelect(k){ sortKey = k; sortDir = 1; renderHead(); renderTable(); }
+  function toggleSortDir(){ sortDir = -sortDir; renderHead(); renderTable(); }
 
   function renderTable(){
     const q = ($('search').value || '').trim().toLowerCase();
@@ -699,6 +826,32 @@
 
   // Resume an existing session
   if (getToken()) { enterDashboard().catch(() => { /* api() already logged out on 401 */ }); }
+</script>
+
+<!-- Mobile helper: card-style tables need each cell labelled with its column name. -->
+<script>
+(function(){
+  function labelRows(table){
+    var heads = Array.prototype.map.call(table.querySelectorAll('thead th'), function(th){
+      return th.textContent.replace(/[\u25B2\u25BC]/g, '').trim();
+    });
+    Array.prototype.forEach.call(table.querySelectorAll('tbody tr'), function(tr){
+      var cells = tr.children;
+      if (cells.length === 1 && cells[0].colSpan > 1) { cells[0].classList.add('span-row'); return; }
+      Array.prototype.forEach.call(cells, function(td, i){
+        if (td.hasAttribute('data-label')) return;
+        var h = heads[i] || '';
+        td.setAttribute('data-label', h);
+        if (!h) td.classList.add('cell-actions');
+      });
+    });
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('table'), function(t){
+    var tb = t.querySelector('tbody'); if (!tb) return;
+    labelRows(t);
+    new MutationObserver(function(){ labelRows(t); }).observe(tb, { childList: true });
+  });
+})();
 </script>
 </body>
 </html>

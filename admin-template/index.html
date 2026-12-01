@@ -2,7 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#061A3E">
 <meta name="robots" content="noindex, nofollow">
 <title>Intervyx Admin</title>
 <link rel="icon" type="image/x-icon" href="/assets/favicon.ico">
@@ -168,6 +169,106 @@
         opacity:0;transform:translateY(10px);transition:all .3s ease;}
   .toast.show{opacity:1;transform:translateY(0);}
   .toast.error{border-color:rgba(239,68,68,0.5);color:#f87171;}
+
+  /* =====================================================================
+     MOBILE-FIRST LAYER  (kept last so it wins over the base rules above)
+     - tabs become a swipeable sticky strip
+     - tables turn into one card per row (labels come from the <th>s, see
+       the script at the end of the page)
+     - modals become bottom sheets with a sticky action bar
+     - 16px inputs (stops iOS zooming on focus) and 44px touch targets
+     ===================================================================== */
+  html{-webkit-text-size-adjust:100%;}
+  .btn,.tab,.icon-btn,.pill{touch-action:manipulation;-webkit-tap-highlight-color:transparent;}
+  .tabs{scrollbar-width:none;}
+  .tabs::-webkit-scrollbar{display:none;}
+
+  @media (max-width:768px){
+    body{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right);}
+    input,select,textarea{font-size:16px !important;}
+    .btn,.icon-btn,.refresh-btn,.logout-btn{min-height:44px;}
+    .field input,.field select,.search-input{min-height:46px;}
+
+    /* login */
+    .login-wrap{padding:1rem;align-items:flex-start;padding-top:14vh;}
+    .login-card{padding:1.5rem;border-radius:20px;}
+
+    /* shell */
+    .topbar{position:static;padding:0.8rem 1rem;}
+    .brand{font-size:1.05rem;}
+    .tabs{position:sticky;top:0;z-index:30;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;gap:0.45rem;
+          padding:0.65rem 1rem;scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch;
+          background:rgba(6,26,62,0.94);backdrop-filter:blur(14px);border-bottom:1px solid rgba(27,111,201,0.18);}
+    .tabs > .tab{flex:0 0 auto;white-space:nowrap;min-height:42px;display:inline-flex;align-items:center;
+                 padding:0.5rem 1rem;font-size:0.85rem;scroll-snap-align:center;}
+    .acct-tabs .tab,.toolbar .tab{min-height:40px;display:inline-flex;align-items:center;}
+    .content{padding:1rem 1rem calc(2.5rem + env(safe-area-inset-bottom));}
+
+    /* stat cards: 2 up, a lone last card spans the row */
+    .stat-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:0.65rem;margin-bottom:1.25rem;}
+    .stat-grid > :last-child:nth-child(odd){grid-column:1 / -1;}
+    .stat-num{font-size:1.35rem;word-break:break-word;}
+
+    /* toolbars: stack, full width; tab rows inside toolbars stay rows */
+    .toolbar{flex-direction:column;align-items:stretch;gap:0.6rem;}
+    .toolbar > div{flex-direction:column;align-items:stretch !important;}
+    .toolbar > .tab-row{flex-direction:row !important;flex-wrap:wrap;}
+    .toolbar > .tab-row select{flex:1 1 100%;}
+    .search-input,select.search-input,.refresh-btn{width:100%;min-width:0;}
+
+    /* tables -> cards */
+    .table-wrap{overflow:visible;border:0;background:none;border-radius:0;}
+    table,table[style]{min-width:0 !important;width:100%;background:none;display:block;}
+    thead{display:none;}
+    tbody{display:block;}
+    tbody tr{display:block;background:rgba(255,255,255,0.04);border:1px solid rgba(27,111,201,0.2);
+             border-radius:14px;padding:0.3rem 0.95rem;margin-bottom:0.7rem;}
+    tbody tr:hover{background:rgba(255,255,255,0.04);}
+    tbody td{display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:0.6rem 0;
+             border-bottom:1px dashed rgba(255,255,255,0.09);white-space:normal;text-align:right;
+             overflow-wrap:anywhere;font-size:0.9rem;}
+    tbody td:last-child{border-bottom:0;}
+    tbody td::before{content:attr(data-label);flex:none;max-width:42%;text-align:left;font-size:0.68rem;font-weight:700;
+                     text-transform:uppercase;letter-spacing:0.04em;color:rgba(255,255,255,0.45);}
+    tbody td[data-label=""]::before{display:none;}
+    tbody td.span-row{display:block;text-align:center;border:0;padding:1rem 0;}
+    tbody td.span-row::before{display:none;}
+    tbody td.cell-actions{display:block;padding:0.7rem 0 0.5rem;}
+    tbody td.cell-actions::before{display:none;}
+    tbody td.cell-actions .row-actions,tbody td.cell-actions > div{display:flex;flex-wrap:wrap;gap:0.5rem;width:100%;}
+    tbody td.cell-actions .btn,tbody td.cell-actions button{flex:1 1 40%;min-height:44px;}
+    .empty-state{padding:2rem 1rem;}
+
+    /* modals -> bottom sheets */
+    .modal-backdrop{padding:0;align-items:flex-end;overflow:hidden;}
+    .modal-backdrop .modal{max-width:none !important;width:100%;max-height:92vh;max-height:92dvh;overflow-y:auto;
+          overscroll-behavior:contain;-webkit-overflow-scrolling:touch;border-radius:20px 20px 0 0;
+          padding:1.25rem 1.1rem 0;border-bottom:0;}
+    .modal h3{font-size:1.1rem;margin-bottom:1rem;}
+    .modal-backdrop .modal-actions{position:sticky;bottom:0;margin:1.25rem -1.1rem 0;
+          padding:0.8rem 1.1rem calc(0.8rem + env(safe-area-inset-bottom));background:#151933;
+          border-top:1px solid rgba(27,111,201,0.25);flex-wrap:wrap;justify-content:stretch;z-index:2;}
+    .modal-backdrop .modal-actions .btn{flex:1 1 40%;min-height:46px;}
+    .field-row{grid-template-columns:1fr;}
+    .modal-wide{max-width:none;}
+    .modal .field textarea{min-height:90px;}
+    .checkbox-row{align-items:flex-start;gap:0.8rem;}
+    .checkbox-row input{width:22px;height:22px;flex:none;margin-top:1px;}
+    .checkbox-row label{line-height:1.4;}
+
+    /* toast sits above the home bar, full width */
+    .toast{left:1rem;right:1rem;bottom:calc(1rem + env(safe-area-inset-bottom));text-align:center;}
+
+    /* turnover tab */
+    .to-banner{padding:0.85rem 1rem;font-size:0.88rem;}
+    .to-bar-legend{font-size:0.68rem;}
+    .to-section{margin:1.25rem 0 0.6rem;}
+  }
+
+  @media (max-width:380px){
+    .stat-grid{grid-template-columns:1fr;}
+    .stat-grid > :last-child:nth-child(odd){grid-column:auto;}
+  }
 </style>
 </head>
 <body>
@@ -378,7 +479,7 @@
     <!-- INTERVIEWS -->
     <div class="view" id="view-interviews">
       <div class="toolbar">
-        <div style="display:flex;gap:0.5rem;flex-wrap:wrap;align-items:center;">
+        <div class="tab-row" style="display:flex;gap:0.5rem;flex-wrap:wrap;align-items:center;">
           <div class="tab sector-tab active" data-sector="">All</div>
           <div class="tab sector-tab" data-sector="private">Private Sector</div>
           <div class="tab sector-tab" data-sector="government">Government Sector</div>
@@ -1573,6 +1674,49 @@ function togglePasswordVisibility(inputId, toggleEl) {
   if (adminToken) {
     enterApp();
   }
+})();
+</script>
+
+<!-- Mobile helpers: card-style tables need each cell labelled with its column name. -->
+<script>
+(function(){
+  function labelRows(table){
+    var heads = Array.prototype.map.call(table.querySelectorAll('thead th'), function(th){
+      return th.textContent.replace(/[\u25B2\u25BC]/g, '').trim();
+    });
+    Array.prototype.forEach.call(table.querySelectorAll('tbody tr'), function(tr){
+      var cells = tr.children;
+      if (cells.length === 1 && cells[0].colSpan > 1) { cells[0].classList.add('span-row'); return; }
+      Array.prototype.forEach.call(cells, function(td, i){
+        if (td.hasAttribute('data-label')) return;
+        var h = heads[i] || '';
+        td.setAttribute('data-label', h);
+        if (!h || /^actions?$/i.test(h)) td.classList.add('cell-actions');
+      });
+    });
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('table'), function(t){
+    var tb = t.querySelector('tbody'); if (!tb) return;
+    labelRows(t);
+    new MutationObserver(function(){ labelRows(t); }).observe(tb, { childList: true });
+  });
+
+  // Keep the active tab visible in the swipeable tab strip.
+  Array.prototype.forEach.call(document.querySelectorAll('.tabs > .tab'), function(tab){
+    tab.addEventListener('click', function(){
+      if (tab.scrollIntoView) tab.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
+    });
+  });
+
+  // Lock the page behind an open modal so only the sheet scrolls.
+  var backdrops = document.querySelectorAll('.modal-backdrop');
+  function syncLock(){
+    var open = Array.prototype.some.call(backdrops, function(b){ return b.classList.contains('show'); });
+    document.body.style.overflow = open ? 'hidden' : '';
+  }
+  Array.prototype.forEach.call(backdrops, function(b){
+    new MutationObserver(syncLock).observe(b, { attributes: true, attributeFilter: ['class'] });
+  });
 })();
 </script>
 </body>
