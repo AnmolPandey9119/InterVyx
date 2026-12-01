@@ -573,8 +573,8 @@ async function loadPaymentHistory() {
 
     bodyEl.innerHTML = transactions.map(t => {
       const amount = t.coupon_code
-        ? `${t.amount_paise === 0 ? 'Free' : '₹' + (t.amount_paise / 100).toFixed(0)} <small style="opacity:.6">(${escapeHtml(t.coupon_code)}${t.discount_percent ? ' · ' + t.discount_percent + '% off' : ''})</small>`
-        : `₹${(t.amount_paise / 100).toFixed(0)}`;
+        ? `${t.amount_paise === 0 ? 'Free' : inr(t.amount_paise)} <small style="opacity:.6">(${escapeHtml(t.coupon_code)}${t.discount_percent ? ' · ' + t.discount_percent + '% off' : ''})</small>`
+        : inr(t.amount_paise);
       const paidOn = new Date(t.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
       const validTill = new Date(t.active_until).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
       return `
