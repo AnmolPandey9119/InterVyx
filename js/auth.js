@@ -24,23 +24,23 @@ function setAccountType(type, { persist = true } = {}) {
     t.classList.toggle('active', t.dataset.acct === type));
 
   const isOrg = type === 'organization';
-  const emailPh = isOrg ? 'you@gmail.com (personal email)' : 'you@email.com';
+  const emailPh = isOrg ? 'you@gmail.com (your own email)' : 'you@email.com';
   ['loginEmail', 'signupEmail'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.placeholder = emailPh;
   });
   const reqMark = '<span class="required-mark">*</span>';
   const sl = document.getElementById('signupEmailLabel');
-  if (sl) sl.innerHTML = (isOrg ? 'Personal email' : 'Email') + reqMark;
+  if (sl) sl.innerHTML = (isOrg ? 'Your email' : 'Email') + reqMark;
   const ll = document.getElementById('loginEmailLabel');
-  if (ll) ll.innerHTML = (isOrg ? 'Personal email' : 'Email') + reqMark;
+  if (ll) ll.innerHTML = (isOrg ? 'Your email' : 'Email') + reqMark;
   const ls = document.getElementById('loginSubtitle');
   if (ls) ls.textContent = isOrg
-    ? 'Log in with your personal email and password'
+    ? 'Log in with your email and password'
     : 'Log in to continue your interview practice';
   const ss = document.getElementById('signupSubtitle');
   if (ss) ss.textContent = isOrg
-    ? 'Verify your college details, then set your password'
+    ? 'Verify your organization details, then set your password'
     : 'Start practicing for your dream job today';
 
   // A verified email only counts for the tab it was verified under.
@@ -191,7 +191,7 @@ async function handleSendEmailOtp(isResend = false) {
     return;
   }
   if (!email) {
-    showAuthError('signupOtpMsg', accountType === 'organization' ? 'Please enter your personal email first.' : 'Please enter your email first.');
+    showAuthError('signupOtpMsg', accountType === 'organization' ? 'Please enter your email first.' : 'Please enter your email first.');
     return;
   }
 
@@ -233,7 +233,7 @@ async function handleVerifyEmailOtp() {
   }
 
   try {
-    const { ok, data } = await postJSON('/api/auth/verify-email-otp', { email, otp });
+    const { ok, data } = await postJSON('/api/auth/verify-email-otp', { email, otp, account_type: accountType, ...getOrgFields() });
 
     if (!ok) {
       showAuthError('signupOtpMsg', data.detail || 'Invalid code.');

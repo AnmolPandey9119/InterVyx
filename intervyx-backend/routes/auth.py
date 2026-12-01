@@ -4,14 +4,17 @@
 #
 # Two account types (chosen on the login/signup page):
 #   - Individual    : anyone can sign up with any permanent email.
-#   - Organization  : college/institute students. Signup works ONLY for
-#                     emails the admin saved under that organization
-#                     (admin portal -> Organizations -> Allowed emails).
-#                     The student verifies that email by OTP, sets a
-#                     password and is placed under the college
-#                     automatically. If the organization's max_students
-#                     limit is full, signup is blocked and a request is
-#                     raised in the admin portal until the admin approves.
+#   - Organization  : college/institute students. The student enters the
+#                     organization's NAME and the organization's EMAIL (the
+#                     contact email the admin saved for it in the admin
+#                     portal -> Organizations) plus their own email. If that
+#                     organization exists and is enabled, the student
+#                     verifies their email by OTP, sets a password and is
+#                     placed under the organization automatically (so they
+#                     show up for the organization and for the InterVyx
+#                     admin). No per-student email list is needed.
+#                     If the organization's max_students limit is full,
+#                     signup is blocked.
 #
 # Flow:
 #   1. POST /auth/send-email-otp      -> email an OTP (no account yet)
@@ -86,56 +89,8 @@ def _clean_account_type(value) -> str:
 
 
 def _get_org_email_entry(db: Session, email: str):
+    """Legacy allowed-email row (older flow). Only used to keep old rows tidy."""
     return db.query(OrganizationEmail).filter(OrganizationEmail.email == email).first()
-
-
-def _check_org_signup_allowed(db: Session, email: str) -> OrganizationEmail:
-    """Validates that `email` may sign up as an organization student and
-    returns its whitelist entry. Raises a clear HTTPException otherwise.
-
-    Rules:
-      - the email must have been saved by the admin under an organization
-      - the organization must be enabled
-      - if the organization already has max_students registered students,
-        the signup is blocked and parked as 'pending_approval' (shows up in
-        the admin portal) until the admin approves it.
-    """
-    entry = _get_org_email_entry(db, email)
-    if not entry:
-        raise HTTPException(
-            status_code=403,
-            detail=("This email is not registered under any college/organization. "
-                    "Please ask your college to share your email with InterVyx, "
-                    "or sign up as an Individual."),
-        )
-
-    org = db.query(Organization).filter(Organization.id == entry.organization_id).first()
-    if not org or not org.is_active:
-        raise HTTPException(
-            status_code=403,
-            detail="Your college's InterVyx plan is currently disabled. Please contact your college.",
-        )
-
-    if entry.status == "registered":
-        raise HTTPException(status_code=400, detail="This email is already registered. Please log in instead.")
-
-    if entry.status == "approved":
-        return entry   # admin explicitly approved this seat, limit doesn't apply
-
-    seats_full = org.max_students is not None and len(org.members) >= org.max_students
-    if seats_full:
-        if entry.status != "pending_approval":
-            entry.status = "pending_approval"
-            entry.requested_at = datetime.utcnow()
-            db.commit()
-            logger.info(f"Org signup request parked (limit full): {email} -> org {org.id}")
-        raise HTTPException(
-            status_code=403,
-            detail=(f"{org.name} has reached its student limit ({org.max_students}). "
-                    "Your request has been sent for approval. You can register once it is approved."),
-        )
-
-    return entry
 
 
 def _issue_token(user: User) -> Token:
@@ -147,37 +102,48 @@ def _issue_token(user: User) -> Token:
 
 
 # ============================================================
-# ORGANIZATION SIGNUP: org name + org email + personal email
-#   - org email must be on the admin's allowed list (and its org enabled)
-#   - org name must match that email's organization
-#   - the student's PERSONAL email gets the OTP and becomes the login
+# ORGANIZATION SIGNUP: org name + org email + student's own email
+#   - org name + org email must match an organization the admin created
+#     (org email = that organization's contact_email)
+#   - the organization must be enabled and not full
+#   - the student's own email gets the OTP and becomes the login
 # ============================================================
 def _norm_name(s) -> str:
     return " ".join((s or "").split()).lower()
 
 
-def _resolve_org_signup(db: Session, personal_email: str, org_name, org_email_raw) -> OrganizationEmail:
+def _resolve_org_signup(db: Session, student_email: str, org_name, org_email_raw) -> Organization:
     if not (org_name or "").strip() or not (org_email_raw or "").strip():
         raise HTTPException(status_code=400, detail="Please enter your organization name and organization email.")
 
     org_email = canonicalize_email(org_email_raw)
-    entry = _check_org_signup_allowed(db, org_email)
+    wanted_name = _norm_name(org_name)
 
-    org = db.query(Organization).filter(Organization.id == entry.organization_id).first()
-    if _norm_name(org_name) != _norm_name(org.name):
+    candidates = [
+        o for o in db.query(Organization).filter(Organization.contact_email.isnot(None)).all()
+        if canonicalize_email(o.contact_email) == org_email
+    ]
+    org = next((o for o in candidates if _norm_name(o.name) == wanted_name), None)
+    if not org:
         raise HTTPException(
-            status_code=400,
-            detail="The organization name doesn't match the one registered for this organization email. Please check and try again.",
+            status_code=404,
+            detail=("We couldn't find an organization with this name and email. "
+                    "Please check the organization name and organization email, "
+                    "or ask your organization to contact InterVyx."),
         )
 
-    # The personal email must not itself be some college's allowed email
-    # (other than the org email entered), or it would be tangled up with that college.
-    if personal_email != org_email and _get_org_email_entry(db, personal_email):
+    if not org.is_active:
         raise HTTPException(
-            status_code=400,
-            detail="Please use your personal email here (not a college email) in the Personal email field.",
+            status_code=403,
+            detail="Your organization's InterVyx plan is currently disabled. Please contact your organization.",
         )
-    return entry
+
+    if org.max_students is not None and len(org.members) >= org.max_students:
+        raise HTTPException(
+            status_code=403,
+            detail=f"{org.name} has reached its student limit ({org.max_students}). Please contact your organization.",
+        )
+    return org
 
 
 # ============================================================
@@ -197,14 +163,9 @@ async def send_email_otp(payload: SendEmailOTPRequest, db: Session = Depends(get
         raise HTTPException(status_code=400, detail="This email is already registered. Please log in instead.")
 
     if account_type == "organization":
-        # Fail BEFORE sending any OTP if the org email isn't allowed / limit is full
-        # / org name doesn't match. The OTP itself goes to the personal email.
+        # Fail BEFORE sending any OTP if the organization isn't found / disabled / full.
+        # The OTP itself goes to the student's own email.
         _resolve_org_signup(db, email, payload.org_name, payload.org_email)
-    elif _get_org_email_entry(db, email):
-        raise HTTPException(
-            status_code=400,
-            detail="This email belongs to a college/organization. Please use the Organization sign up.",
-        )
 
     allowed, wait_seconds = can_resend(db, email, "register")
     if not allowed:
@@ -226,6 +187,11 @@ async def send_email_otp(payload: SendEmailOTPRequest, db: Session = Depends(get
 async def verify_email_otp(payload: VerifyEmailOTPRequest, db: Session = Depends(get_db)):
     email = canonicalize_email(payload.email)
 
+    # Organization students can only get past this step if their organization
+    # (name + organization email) exists in the InterVyx admin portal.
+    if _clean_account_type(payload.account_type) == "organization":
+        _resolve_org_signup(db, email, payload.org_name, payload.org_email)
+
     success, error = verify_otp(db, email, "register", payload.otp)
     if not success:
         raise HTTPException(status_code=400, detail=error)
@@ -245,16 +211,11 @@ async def register(payload: UserRegister, db: Session = Depends(get_db)):
     account_type = _clean_account_type(payload.account_type)
 
     # Re-check the organization rules BEFORE consuming the OTP flag, so a
-    # blocked student (limit full / not whitelisted) doesn't burn their
+    # blocked student (limit full / org not found) doesn't burn their
     # verification and can retry after approval.
-    org_entry = None
+    org = None
     if account_type == "organization":
-        org_entry = _resolve_org_signup(db, email, payload.org_name, payload.org_email)
-    elif _get_org_email_entry(db, email):
-        raise HTTPException(
-            status_code=400,
-            detail="This email belongs to a college/organization. Please use the Organization sign up.",
-        )
+        org = _resolve_org_signup(db, email, payload.org_name, payload.org_email)
 
     if not consume_email_verified(db, email):
         raise HTTPException(
@@ -285,16 +246,19 @@ async def register(payload: UserRegister, db: Session = Depends(get_db)):
         db.add(user)
         db.flush()   # need user.id for the whitelist entry
 
-    if org_entry is not None:
-        # Student lands directly under their college — this is what makes
-        # them show up inside that organization in the admin portal.
-        now = datetime.utcnow()
-        user.organization_id = org_entry.organization_id
-        user.organization_joined_at = now
-        user.org_email = org_entry.email
-        org_entry.status = "registered"
-        org_entry.user_id = user.id
-        org_entry.registered_at = now
+    if org is not None:
+        # Student lands directly under their organization — this is what makes
+        # them show up for the organization and in the InterVyx admin portal.
+        user.organization_id = org.id
+        user.organization_joined_at = datetime.utcnow()
+        user.org_email = None   # student's own email is their login/contact
+
+        # Keep any legacy allowed-email row for this student consistent.
+        legacy = _get_org_email_entry(db, email)
+        if legacy is not None and legacy.organization_id == org.id:
+            legacy.status = "registered"
+            legacy.user_id = user.id
+            legacy.registered_at = datetime.utcnow()
 
     db.commit()
     db.refresh(user)
@@ -334,24 +298,6 @@ async def login(payload: UserLogin, request: Request, db: Session = Depends(get_
         record_failure(ip_key, window_seconds=900)
         record_failure(email_key, window_seconds=900)
 
-        # Organization tab, no account yet, but the college has saved this
-        # email: tell the student what to do instead of a vague error. This
-        # reveals nothing new — the org signup flow already tells people
-        # whether an email is on a college's list. (Still counted as a
-        # failure above, so it can't be used to probe emails quickly.)
-        if not user and (payload.account_type or "").strip().lower() == "organization":
-            entry = _get_org_email_entry(db, email)
-            if entry and not entry.user_id:
-                if entry.status == "pending_approval":
-                    raise HTTPException(
-                        status_code=403,
-                        detail="Your registration request is waiting for approval. You'll get an email once it's approved.",
-                    )
-                if entry.status in ("invited", "approved"):
-                    raise HTTPException(
-                        status_code=403,
-                        detail="No account yet for this college email. Please use 'Register' to set your password first.",
-                    )
         raise HTTPException(status_code=401, detail="Incorrect email or password")
 
     if not user.is_verified:

@@ -109,6 +109,9 @@ class VerifyEmailOTPRequest(BaseModel):
     verified for a short window so /auth/register can be called next."""
     email: EmailStr
     otp: str
+    account_type: Optional[str] = "individual"   # 'individual' | 'organization'
+    org_name: Optional[str] = None                 # organization signup only
+    org_email: Optional[str] = None                # organization signup only
 
 class ForgotPasswordRequest(BaseModel):
     email: EmailStr
