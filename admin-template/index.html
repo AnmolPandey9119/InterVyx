@@ -472,7 +472,7 @@
       </div>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>Organization</th><th>Students</th><th>Interviews / student</th><th>Status</th><th>Valid till</th><th>Contact</th><th>Actions</th></tr></thead>
+          <thead><tr><th>Organization</th><th>Students</th><th>Interviews / student</th><th>Status</th><th>Valid till</th><th>Contact</th><th>Portal login</th><th>Actions</th></tr></thead>
           <tbody id="orgsTbody"></tbody>
         </table>
       </div>
@@ -634,6 +634,7 @@
       <div class="field"><label>Contact person</label><input type="text" id="orgContactName"></div>
     </div>
     <div class="field"><label>Contact email <span style="font-weight:400;opacity:.6">(this is also the college's login for the Organization Portal)</span></label><input type="text" id="orgContactEmail" placeholder="admin@college.edu"></div>
+    <div class="muted" id="orgPortalLine" style="display:none;margin:-.4rem 0 1rem;"></div>
     <div class="field"><label>Notes</label><textarea id="orgNotes"></textarea></div>
 
     <div id="orgEditOnly" style="display:none;">
@@ -1071,6 +1072,26 @@ function togglePasswordVisibility(inputId, toggleEl) {
     return '<span class="pill pill-orange">Expired</span>';
   }
 
+  // Has the college's admin set a password / opened the Organization Portal yet?
+  function portalPill(o){
+    const when = d => d ? new Date(d).toLocaleString() : '';
+    if (o.portal_status === 'active')
+      return `<span class="pill pill-green" title="Last login: ${escapeHtml(when(o.portal_last_login_at))}">Logged in</span>`;
+    if (o.portal_status === 'set_up')
+      return `<span class="pill pill-orange" title="Password set on ${escapeHtml(when(o.portal_setup_at))}">Password set · not opened yet</span>`;
+    return '<span class="pill pill-gray">Not set up</span>';
+  }
+  function portalLine(o){
+    const when = d => d ? new Date(d).toLocaleString() : '';
+    if (o.portal_status === 'active')
+      return `Organization Portal: set up on ${when(o.portal_setup_at)} · last login ${when(o.portal_last_login_at)}`;
+    if (o.portal_status === 'set_up')
+      return `Organization Portal: password set on ${when(o.portal_setup_at)} · hasn't logged in yet`;
+    return o.contact_email
+      ? 'Organization Portal: not set up yet — the college admin has not created a password.'
+      : 'Organization Portal: add a contact email so the college can set up its login.';
+  }
+
   function renderOrgs(list){
     $('orgsTbody').innerHTML = list.map(o => `
       <tr>
@@ -1080,6 +1101,7 @@ function togglePasswordVisibility(inputId, toggleEl) {
         <td>${orgStatusPill(o)}</td>
         <td>${fmtDate(o.active_until)}</td>
         <td>${escapeHtml(o.contact_name || o.contact_email || '—')}</td>
+        <td>${portalPill(o)}</td>
         <td class="row-actions">
           <button class="btn icon-btn" onclick="HVAdmin.openOrg(${o.id})">Manage</button>
         </td>
@@ -1107,6 +1129,7 @@ function togglePasswordVisibility(inputId, toggleEl) {
     ['orgName','orgContactName','orgContactEmail','orgNotes','orgMaxStudents','orgAddEmails','orgAllowedEmails','orgExtendDays'].forEach(id => $(id).value = '');
     $('orgPerStudent').value = 60;
     $('orgValidDays').value = 30;
+    $('orgPortalLine').style.display = 'none';
     $('orgEnabled').checked = true;
     $('orgResetQuota').checked = false;
     $('orgAddResult').textContent = '';
@@ -1137,6 +1160,8 @@ function togglePasswordVisibility(inputId, toggleEl) {
       $('orgContactName').value = o.contact_name || '';
       $('orgContactEmail').value = o.contact_email || '';
       $('orgNotes').value = o.notes || '';
+      $('orgPortalLine').textContent = portalLine(o);
+      $('orgPortalLine').style.display = '';
       $('orgEnabled').checked = o.is_active;
       $('orgValidWrap').style.display = 'none';
       $('orgExtendWrap').style.display = '';

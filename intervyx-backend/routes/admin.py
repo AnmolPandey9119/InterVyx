@@ -20,7 +20,7 @@
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 from datetime import timedelta, datetime, date
 from typing import Optional
 import logging
@@ -28,7 +28,7 @@ import re
 from pydantic import BaseModel
 
 import config
-from models.database import get_db, User, Interview, InterviewQuestion, Feedback, SiteVisit, Transaction, Organization, OrganizationEmail, Coupon, ManualRevenueEntry, to_utc_iso
+from models.database import get_db, User, Interview, InterviewQuestion, Feedback, SiteVisit, Transaction, Organization, OrganizationEmail, OrganizationAdmin, Coupon, ManualRevenueEntry, to_utc_iso
 from models.plans import get_access, org_state, DEFAULT_ORG_INTERVIEWS_PER_STUDENT
 from models.email_utils import canonicalize_email
 from routes.email_Service import send_org_approval_email
@@ -392,6 +392,26 @@ def _naive_utc(dt: datetime) -> datetime:
     return dt
 
 
+def _portal_login_status(org: Organization) -> dict:
+    """Has this college's admin set a password / opened the Organization Portal?
+    portal_status: not_set_up -> no password yet
+                   set_up     -> password set, never logged in
+                   active     -> has logged in at least once"""
+    out = {"portal_status": "not_set_up", "portal_setup_at": None, "portal_last_login_at": None}
+    db = object_session(org)
+    if db is None or not org.contact_email:
+        return out
+    account = db.query(OrganizationAdmin).filter(
+        OrganizationAdmin.email == canonicalize_email(org.contact_email)
+    ).first()
+    if not account:
+        return out
+    out["portal_setup_at"] = to_utc_iso(account.created_at)
+    out["portal_last_login_at"] = to_utc_iso(account.last_login_at)
+    out["portal_status"] = "active" if account.last_login_at else "set_up"
+    return out
+
+
 def _org_summary(org: Organization, member_count: int) -> dict:
     now = datetime.utcnow()
     is_live = bool(org.is_active and org.active_until and org.active_until > now)
@@ -417,6 +437,7 @@ def _org_summary(org: Organization, member_count: int) -> dict:
         "contact_email": org.contact_email,
         "notes": org.notes,
         "created_at": to_utc_iso(org.created_at),
+        **_portal_login_status(org),
     }
 
 
