@@ -406,8 +406,7 @@
      document.getElementById('crProgressText').textContent = `Problem ${crCurrentIndex + 1} of ${crQuestions.length}`;
      document.getElementById('crProgressFill').style.width = `${((crCurrentIndex + 1) / crQuestions.length) * 100}%`;
    
-     document.getElementById('crPrevBtn').disabled = crCurrentIndex === 0;
-     const isLast = crCurrentIndex === crQuestions.length - 1;
+      const isLast = crCurrentIndex === crQuestions.length - 1;
      document.getElementById('crSkipBtn').style.display = isLast ? 'none' : '';
      document.getElementById('crFinishBtn').style.display = isLast ? '' : 'none';
    
@@ -416,12 +415,7 @@
      setTimeout(() => crEditor.refresh(), 0);
    }
    
-   document.getElementById('crPrevBtn').addEventListener('click', () => {
-     saveCurrentCode();
-     crCurrentIndex--;
-     renderProblem();
-   });
-   document.getElementById('crSkipBtn').addEventListener('click', () => {
+      document.getElementById('crSkipBtn').addEventListener('click', () => {
      saveCurrentCode();
      crCurrentIndex++;
      renderProblem();
@@ -529,7 +523,20 @@
      }
    });
    
-   document.getElementById('crSubmitBtn').addEventListener('click', async () => {
+   // Submit is final — ask for confirmation first (no going back afterwards).
+   document.getElementById('crSubmitBtn').addEventListener('click', () => {
+     if (crBusy) return;
+     document.getElementById('crConfirmOverlay').classList.add('show');
+   });
+   document.getElementById('crConfirmCancel').addEventListener('click', () => {
+     document.getElementById('crConfirmOverlay').classList.remove('show');
+   });
+   document.getElementById('crConfirmOk').addEventListener('click', () => {
+     document.getElementById('crConfirmOverlay').classList.remove('show');
+     doSubmit();
+   });
+
+   async function doSubmit() {
      if (crBusy) return;
      if (!window.HVCodeRunner.isAvailable(crSelectedLanguage)) {
        showToast('That language is not supported yet.', true);
@@ -586,7 +593,7 @@
      crBusy = false;
      btn.disabled = false;
      btn.textContent = 'Submit ✓';
-   });
+   }
    
    // ────────────────────────────────────────────
    // Finish round → results screen

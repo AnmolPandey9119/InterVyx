@@ -93,6 +93,16 @@
     .cr-case-detail { font-family: 'Courier New', monospace; white-space: pre-wrap; background: var(--hv-bg-alt2); padding: 0.6rem 0.75rem; border-radius: 8px; margin-top: 0.4rem; font-size: 0.82rem; color: rgba(255,255,255,0.85); }
     .cr-compile-error { font-family: 'Courier New', monospace; white-space: pre-wrap; background: rgba(239,68,68,0.1); border: 1px solid rgba(239,68,68,0.3); color: #ef4444; padding: 0.8rem 1rem; border-radius: 10px; font-size: 0.82rem; margin-bottom: 0.75rem; }
 
+
+    .cr-notice { display: flex; align-items: flex-start; gap: 0.7rem; margin-bottom: 1rem; padding: 0.8rem 1rem; border-radius: 12px; background: rgba(245,158,11,0.12); border: 1px solid rgba(245,158,11,0.45); color: var(--hv-text-strong); font-size: 0.88rem; line-height: 1.5; }
+    .cr-notice-icon { font-size: 1.1rem; }
+    .cr-modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.6); backdrop-filter: blur(4px); display: none; align-items: center; justify-content: center; z-index: 1000; padding: 1rem; }
+    .cr-modal-overlay.show { display: flex; }
+    .cr-modal { max-width: 440px; width: 100%; background: var(--hv-bg-mid, #1a1f3a); border: 1px solid rgba(245,158,11,0.5); border-radius: 18px; padding: 1.75rem; box-shadow: 0 25px 70px rgba(0,0,0,0.55); color: var(--hv-text-strong); }
+    .cr-modal h3 { margin: 0 0 0.6rem; font-size: 1.15rem; }
+    .cr-modal p { margin: 0 0 1.25rem; font-size: 0.92rem; line-height: 1.6; color: var(--hv-text-muted); }
+    .cr-modal-actions { display: flex; gap: 0.75rem; justify-content: flex-end; flex-wrap: wrap; }
+
     .cr-nav-row { display: flex; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; margin-top: 1.25rem; }
     .cr-nav-row .spacer { flex: 1; }
 
@@ -190,6 +200,11 @@
             <span class="cr-timer" id="crTimer">--:--</span>
           </div>
 
+          <div class="cr-notice" id="crNotice" role="alert">
+            <span class="cr-notice-icon">⚠️</span>
+            <div><b>Important:</b> Once you submit (or skip) a problem, you <b>cannot come back</b> to it. Please verify your code carefully before submitting.</div>
+          </div>
+
           <div class="cr-layout">
             <div class="cr-panel" id="crProblemPanel"></div>
             <div class="cr-panel">
@@ -207,7 +222,6 @@
           </div>
 
           <div class="cr-nav-row">
-            <button class="secondary-btn" id="crPrevBtn">← Previous</button>
             <div class="spacer"></div>
             <button class="secondary-btn" id="crSkipBtn">Skip →</button>
             <button class="start-btn" id="crFinishBtn" style="display:none;">Finish Round ✓</button>
@@ -221,6 +235,17 @@
 
       </div>
     </main>
+  </div>
+
+  <div class="cr-modal-overlay" id="crConfirmOverlay">
+    <div class="cr-modal" role="dialog" aria-modal="true" aria-labelledby="crConfirmTitle">
+      <h3 id="crConfirmTitle">⚠️ Submit this answer?</h3>
+      <p>After you submit, you <b>cannot come back</b> to this problem or change your answer. Please verify your code before submitting.</p>
+      <div class="cr-modal-actions">
+        <button class="secondary-btn" id="crConfirmCancel">Go back &amp; check</button>
+        <button class="start-btn" id="crConfirmOk">Yes, Submit</button>
+      </div>
+    </div>
   </div>
 
   <div class="hv-toast" id="hvToast"></div>
