@@ -94,6 +94,12 @@
     .cr-compile-error { font-family: 'Courier New', monospace; white-space: pre-wrap; background: rgba(239,68,68,0.1); border: 1px solid rgba(239,68,68,0.3); color: #ef4444; padding: 0.8rem 1rem; border-radius: 10px; font-size: 0.82rem; margin-bottom: 0.75rem; }
 
 
+    .cr-qnav { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; margin-bottom: 1rem; }
+    .cr-qnav-label { font-size: 0.78rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: var(--hv-text-muted); margin-right: 0.25rem; }
+    .cr-qpill { min-width: 2.6rem; padding: 0.5rem 0.9rem; border-radius: 10px; border: 2px solid rgba(27,111,201,0.3); background: var(--hv-surface-2); color: var(--hv-text-strong); font-family: inherit; font-weight: 700; font-size: 0.88rem; cursor: pointer; transition: all 0.2s ease; }
+    .cr-qpill:hover:not(:disabled) { border-color: var(--hv-primary); background: rgba(27,111,201,0.15); }
+    .cr-qpill.active { background: linear-gradient(135deg, var(--hv-primary), var(--hv-accent)); border-color: transparent; color: #fff; }
+    .cr-qpill.submitted, .cr-qpill:disabled { opacity: 0.45; cursor: not-allowed; border-style: dashed; }
     .cr-notice { display: flex; align-items: flex-start; gap: 0.7rem; margin-bottom: 1rem; padding: 0.8rem 1rem; border-radius: 12px; background: rgba(245,158,11,0.12); border: 1px solid rgba(245,158,11,0.45); color: var(--hv-text-strong); font-size: 0.88rem; line-height: 1.5; }
     .cr-notice-icon { font-size: 1.1rem; }
     .cr-modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.6); backdrop-filter: blur(4px); display: none; align-items: center; justify-content: center; z-index: 1000; padding: 1rem; }
@@ -200,9 +206,11 @@
             <span class="cr-timer" id="crTimer">--:--</span>
           </div>
 
+          <div class="cr-qnav" id="crQNav" aria-label="Switch problem"></div>
+
           <div class="cr-notice" id="crNotice" role="alert">
             <span class="cr-notice-icon">⚠️</span>
-            <div><b>Important:</b> Once you submit (or skip) a problem, you <b>cannot come back</b> to it. Please verify your code carefully before submitting.</div>
+            <div><b>Important:</b> You can switch between problems anytime <b>until you submit</b> them. Once a problem is submitted it gets <b>locked</b> and you <b>cannot come back</b> to it. Please verify your code carefully before submitting.</div>
           </div>
 
           <div class="cr-layout">
@@ -223,8 +231,7 @@
 
           <div class="cr-nav-row">
             <div class="spacer"></div>
-            <button class="secondary-btn" id="crSkipBtn">Skip →</button>
-            <button class="start-btn" id="crFinishBtn" style="display:none;">Finish Round ✓</button>
+            <button class="start-btn" id="crFinishBtn">Finish Round ✓</button>
           </div>
         </div>
 

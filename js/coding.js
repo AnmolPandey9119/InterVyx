@@ -403,24 +403,60 @@
        }
      }
    
-     document.getElementById('crProgressText').textContent = `Problem ${crCurrentIndex + 1} of ${crQuestions.length}`;
-     document.getElementById('crProgressFill').style.width = `${((crCurrentIndex + 1) / crQuestions.length) * 100}%`;
+     const submittedCount = crQuestions.filter(x => crSolvedMap[x.id]).length;
+     document.getElementById('crProgressText').textContent = `Problem ${crCurrentIndex + 1} of ${crQuestions.length} · ${submittedCount} submitted`;
+     document.getElementById('crProgressFill').style.width = `${(submittedCount / crQuestions.length) * 100}%`;
    
-      const isLast = crCurrentIndex === crQuestions.length - 1;
-     document.getElementById('crSkipBtn').style.display = isLast ? 'none' : '';
-     document.getElementById('crFinishBtn').style.display = isLast ? '' : 'none';
-   
+     renderQuestionNav();
+
      if (crSolvedMap[q.id]) renderResultBanner(crSolvedMap[q.id], true);
    
      setTimeout(() => crEditor.refresh(), 0);
    }
    
-      document.getElementById('crSkipBtn').addEventListener('click', () => {
+      // Question switcher: a pill per problem. Enabled only while that problem
+   // is NOT submitted; submitted problems are locked (disabled).
+   function renderQuestionNav() {
+     const nav = document.getElementById('crQNav');
+     if (!nav) return;
+     nav.innerHTML = '<span class="cr-qnav-label">Problems</span>';
+     crQuestions.forEach((qq, i) => {
+       const submitted = !!crSolvedMap[qq.id];
+       const btn = document.createElement('button');
+       btn.type = 'button';
+       btn.className = 'cr-qpill' + (i === crCurrentIndex ? ' active' : '') + (submitted ? ' submitted' : '');
+       btn.textContent = submitted ? `${i + 1} ✓` : `${i + 1}`;
+       btn.disabled = submitted;
+       btn.title = submitted ? 'Already submitted — locked' : `Go to problem ${i + 1}`;
+       btn.addEventListener('click', () => switchToQuestion(i));
+       nav.appendChild(btn);
+     });
+   }
+
+   async function switchToQuestion(i) {
+     if (crBusy || i === crCurrentIndex) return;
+     const target = crQuestions[i];
+     if (!target || crSolvedMap[target.id]) return; // submitted → locked
      saveCurrentCode();
-     crCurrentIndex++;
-     renderProblem();
+     crCurrentIndex = i;
+     await renderProblem();
+   }
+
+   // Next problem that hasn't been submitted yet (wraps around), or -1.
+   function nextUnsubmittedIndex() {
+     const n = crQuestions.length;
+     for (let step = 1; step <= n; step++) {
+       const idx = (crCurrentIndex + step) % n;
+       if (!crSolvedMap[crQuestions[idx].id]) return idx;
+     }
+     return -1;
+   }
+
+   document.getElementById('crFinishBtn').addEventListener('click', () => {
+     const pending = crQuestions.filter(x => !crSolvedMap[x.id]).length;
+     if (pending > 0 && !window.confirm(`${pending} problem${pending === 1 ? ' is' : 's are'} not submitted yet. Finish the round anyway? Unsubmitted problems will score 0.`)) return;
+     finishRound();
    });
-   document.getElementById('crFinishBtn').addEventListener('click', finishRound);
    
    // ────────────────────────────────────────────
    // Run / Submit
@@ -569,7 +605,8 @@
        // Response recorded — now move on automatically. A short pause
        // lets the candidate actually see the pass/fail banner before the
        // next problem replaces it.
-       const isLast = crCurrentIndex === crQuestions.length - 1;
+       const nextIdx = nextUnsubmittedIndex();
+       renderQuestionNav(); // lock this problem's pill right away
        btn.textContent = 'Recorded — Moving on…';
        showToast(result.is_solved ? '✅ Solved! Your answer is recorded.' : `${result.passed_count}/${result.total_count} test cases passed — answer recorded.`, !result.is_solved);
    
@@ -577,10 +614,10 @@
          crBusy = false;
          btn.disabled = false;
          btn.textContent = 'Submit ✓';
-         if (isLast) {
+         if (nextIdx === -1) {
            finishRound();
          } else {
-           crCurrentIndex++;
+           crCurrentIndex = nextIdx;
            renderProblem();
          }
        }, 1400);
