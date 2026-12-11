@@ -9,8 +9,12 @@
    test cases' expected_output is never sent to the browser — only
    their input is — same trust model as aptitude/questionbank.js, just
    with the execution step moved client-side.
-   C, C++, and Java don't have an in-browser runtime yet and show as
-   "Coming soon" in the language picker.
+   C, C++, and Java run on the SERVER through a job queue: Run/Submit
+   answer 202 {job_id} straight away and this page long-polls
+   GET /api/coding/jobs/{id}?wait=20 while showing "Running…" (nobody gets
+   a "busy" error, they wait their turn).
+   Submit is FINAL: one Submit per problem; the server refuses a second
+   Submit for the same problem (HTTP 409).
    ════════════════════════════════════════════════ */
 
    if (!authToken) window.location.href = '/auth';
@@ -25,7 +29,8 @@
    let crQuestions = [];        // questions for the current round (no hidden test cases)
    let crCurrentIndex = 0;
    let crCodeByQuestion = {};   // questionId -> { language, code }
-   let crSolvedMap = {};        // questionId -> { passed_count, total_count, is_solved }
+   let crSolvedMap = {};        // questionId -> { passed_count, total_count, is_solved }  (present = submitted = locked)
+   let crSubmitIds = {};        // questionId -> client_request_id of the Submit in flight (same id on every retry)
    let crSecondsPerQuestion = 600; // 10 min/problem, matches the setup screen's hint
    let crSecondsRemaining = 0;
    let crTimerInterval = null;
@@ -213,6 +218,7 @@
        crCurrentIndex = 0;
        crCodeByQuestion = {};
        crSolvedMap = {};
+       crSubmitIds = {};
        crStartedAt = Date.now();
    
        setupEditor();
@@ -279,9 +285,15 @@
        if (crSecondsRemaining <= 0) {
          clearInterval(crTimerInterval);
          showToast("Time's up — finishing your round.", false);
-         finishRound();
+         finishRoundWhenIdle();
        }
      }, 1000);
+   }
+   
+   // If a Run/Submit is still being graded when time runs out, let it land first.
+   function finishRoundWhenIdle() {
+     if (!crBusy) { finishRound(); return; }
+     setTimeout(finishRoundWhenIdle, 500);
    }
    
    function updateTimerDisplay() {
@@ -322,6 +334,7 @@
      const newLang = e.target.value;
      crSelectedLanguage = newLang;
      crEditor.setOption('mode', CM_MODE[newLang] || 'text/plain');
+     window.HVCodeRunner.preload(newLang); // start loading the in-browser compiler while the student types
    
      const cached = crCodeByQuestion[q.id];
      if (cached && cached.language === newLang) {
@@ -512,7 +525,7 @@
    // { case_id, actual_output, error, timed_out } array the backend's
    // /run and /submit endpoints expect for grading.
    async function runCasesInBrowser(language, sourceCode, cases) {
-     if (window.HVCodeRunner.isServerSide(language)) return []; // the backend runs C/C++/Java itself
+     if (!window.HVCodeRunner.runsInBrowser(language)) return []; // this browser can't run it: the server does
      const out = [];
      for (const c of cases) {
        const r = await window.HVCodeRunner.run(language, sourceCode, c.input);
@@ -521,6 +534,103 @@
      return out;
    }
    
+   function newRequestId() {
+     if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+     return 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 12);
+   }
+   
+   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+   
+   // ────────────────────────────────────────────
+   // C / C++ / Java: the server answers 202 {job_id}; we long-poll the job.
+   //   * while waiting the page keeps showing "Running…" (never "busy")
+   //   * unknown job (404: the server restarted) -> re-send the SAME request
+   //     (same client_request_id, so it can never be saved twice)
+   //   * short network drops are retried quietly
+   // Returns the finished job: { status: 'done', result } or { status: 'failed', error }.
+   // ────────────────────────────────────────────
+   async function crWaitForJob(first, resend, onWaiting) {
+     let jobId = first.job_id;
+     let resends = 0, netFailures = 0;
+     const startedAt = Date.now();
+     if (onWaiting) onWaiting(first.queue_position);
+     while (true) {
+       if (Date.now() - startedAt > 6 * 60 * 1000) {
+         throw new Error('This is taking too long. Please try again in a minute.');
+       }
+       let res;
+       try {
+         res = await fetch(`${BACKEND_URL}/api/coding/jobs/${encodeURIComponent(jobId)}?wait=20`, {
+           headers: { 'Authorization': `Bearer ${authToken}` }
+         });
+       } catch (netErr) {
+         if (++netFailures > 8) throw new Error('Connection problem. Please check your internet and try again.');
+         await sleep(Math.min(5000, 1000 * netFailures));
+         continue;
+       }
+       netFailures = 0;
+       if (res.status === 404) {
+         if (++resends > 3) throw new Error('The server was restarted. Please try again.');
+         const again = await resend();
+         if (!again.job_id) return { status: 'done', result: again };   // it had already been saved
+         jobId = again.job_id;
+         continue;
+       }
+       if (res.status === 401) { window.location.href = '/auth'; throw new Error('Please log in again.'); }
+       if (!res.ok) {
+         if (++netFailures > 8) throw new Error(`Request failed (${res.status})`);
+         await sleep(2000);
+         continue;
+       }
+       const body = await res.json();
+       if (body.status === 'done' || body.status === 'failed') return body;
+       if (onWaiting) onWaiting(body.queue_position);
+     }
+   }
+   
+   function waitingText(position, what) {
+     if (position && position > 0) {
+       return `Waiting in line — ${position} ahead of you. ${what} will start automatically, no need to click again.`;
+     }
+     return `${what}… (compiling on the server — can take a few seconds)`;
+   }
+   
+   function setRunSubmitDisabled(disabled) {
+     document.getElementById('crRunBtn').disabled = disabled;
+     document.getElementById('crSubmitBtn').disabled = disabled;
+   }
+   
+   // ────────────────────────────────────────────
+   // RUN. Python / JavaScript always run in this browser. C / C++ / Java ALSO run in
+   // this browser (WebAssembly compilers, js/native-runner.js) so 100 students can press
+   // Run at once and the server pays nothing. If the browser cannot (old browser, low
+   // memory, a program that needs the real compiler) the Run quietly goes to the server
+   // (job queue). SUBMIT is different: C / C++ / Java are always graded on the server.
+   // ────────────────────────────────────────────
+   let crForceServerRun = false;   // set by the "Run on server" button
+
+   // First-use messages from the in-browser compilers ("Downloading the compiler… 40%").
+   window.addEventListener('hv-toolchain-progress', (ev) => {
+     const hint = document.getElementById('crBrowserHint');
+     if (hint && ev.detail && ev.detail.message) hint.textContent = ev.detail.message;
+   });
+
+   function hintHtml(text, id) {
+     return `<div class="cr-hint" ${id ? `id="${id}"` : ''} style="padding:1rem 0;">${escapeHtml(text)}</div>`;
+   }
+
+   // After a Run that happened in the browser: the note + a button to double-check on the real compiler.
+   function serverRunFooter(language) {
+     if (!window.HVCodeRunner.submitsOnServer(language)) return '';
+     return `<div class="cr-hint" style="margin-top:0.75rem;text-align:left;">Ran in your browser. Submit is graded on the server with the real compiler, which can behave slightly differently (for example <code>long</code> is 32-bit in the browser).
+       <button class="secondary-btn" id="crRunServerBtn" style="margin-left:0.5rem;">Run on server</button></div>`;
+   }
+
+   function wireServerRunButton() {
+     const b = document.getElementById('crRunServerBtn');
+     if (b) b.onclick = () => { crForceServerRun = true; document.getElementById('crRunBtn').click(); };
+   }
+
    document.getElementById('crRunBtn').addEventListener('click', async () => {
      if (crBusy) return;
      if (!window.HVCodeRunner.isAvailable(crSelectedLanguage)) {
@@ -529,37 +639,97 @@
      }
      crBusy = true;
      const btn = document.getElementById('crRunBtn');
-     btn.disabled = true;
+     setRunSubmitDisabled(true);
      btn.textContent = 'Running…';
-   
+
      const q = crQuestions[crCurrentIndex];
+     const language = crSelectedLanguage;
+     const forcedServer = crForceServerRun;
+     crForceServerRun = false;
+     let serverSide = forcedServer || !window.HVCodeRunner.runsInBrowser(language);
+     let ranOnServerBecause = forcedServer ? 'You asked for the server.' : '';
      const wrap = document.getElementById('crResultsWrap');
-     wrap.innerHTML = '<div class="cr-hint" style="padding:1rem 0;">Running your code against sample cases…' + (window.HVCodeRunner.isServerSide(crSelectedLanguage) ? ' (compiling on the server — can take a few seconds)' : '') + '</div>';
-   
+     wrap.innerHTML = hintHtml(serverSide ? 'Running your code on the server… (compiling can take a few seconds)' : 'Running your code against sample cases…', 'crBrowserHint');
+
      try {
-       const { cases } = await apiGet(`/api/coding/questions/${q.id}/cases?mode=run`);
        const sourceCode = crEditor.getValue();
-       const clientResults = await runCasesInBrowser(crSelectedLanguage, sourceCode, cases);
-       const result = await apiPost(`/api/coding/questions/${q.id}/run`, {
-         language: crSelectedLanguage,
-         source_code: sourceCode,
-         results: clientResults,
+       let clientResults = [];
+       if (!serverSide) {
+         const { cases } = await apiGet(`/api/coding/questions/${q.id}/cases?mode=run`);
+         try {
+           clientResults = await runCasesInBrowser(language, sourceCode, cases);
+         } catch (e) {
+           if (e && e.fallbackToServer) {
+             // This browser (or this program) needs the real compiler: use the server instead.
+             serverSide = true;
+             clientResults = [];
+             ranOnServerBecause = 'Ran on the server with the full compiler.';
+             wrap.innerHTML = hintHtml('Running your code on the server… (compiling can take a few seconds)', 'crBrowserHint');
+           } else if (e && e.compileError) {
+             // A real compile error from the in-browser compiler: show it, nothing to send to the server.
+             wrap.innerHTML = `<div class="cr-result-banner fail">Compile error</div><div class="cr-compile-error">${escapeHtml(e.compileError)}</div>` + serverRunFooter(language);
+             wireServerRunButton();
+             return;
+           } else {
+             throw e;
+           }
+         }
+       }
+       const send = () => apiPost(`/api/coding/questions/${q.id}/run`, {
+         language, source_code: sourceCode, results: clientResults,
        });
+       let result = await send();
+       if (result.job_id) {
+         const job = await window.HVCodeRunner.waitForJob(result, send, (pos) => {
+           wrap.innerHTML = hintHtml(waitingText(pos, 'Running your code'));
+         });
+         if (job.status !== 'done') {
+           wrap.innerHTML = '';
+           showToast(job.error || "Couldn't run your code. Please try again.", true);
+           return;
+         }
+         result = job.result;
+       }
        const banner = `<div class="cr-result-banner ${result.passed_count === result.total_count ? 'pass' : 'fail'}">${result.passed_count}/${result.total_count} sample case${result.total_count === 1 ? '' : 's'} passed</div>`;
        const compileHtml = result.compile_error ? `<div class="cr-compile-error">${escapeHtml(result.compile_error)}</div>` : '';
-       wrap.innerHTML = banner + compileHtml + renderCaseResults(result.results || []);
+       const viaNote = serverSide && ranOnServerBecause ? `<div class="cr-hint" style="text-align:left;">${escapeHtml(ranOnServerBecause)}</div>` : '';
+       wrap.innerHTML = banner + compileHtml + viaNote + renderCaseResults(result.results || []) + (serverSide ? '' : serverRunFooter(language));
+       wireServerRunButton();
      } catch (err) {
        console.error(err);
        wrap.innerHTML = '';
+       // 429 = "please wait N seconds" / daily fair-use limit: the server's message is already friendly.
        showToast(err.message || "Couldn't run your code. Please try again.", true);
      } finally {
        crBusy = false;
-       btn.disabled = false;
+       setRunSubmitDisabled(false);
        btn.textContent = '▶ Run';
      }
    });
    
-   // Submit is final — ask for confirmation first (no going back afterwards).
+   // Moves on after a recorded Submit (shared by the normal path and the 409 path).
+   // The problem is marked as submitted (locked) right away.
+   function crAfterRecorded(btn, message, isError, savedResult) {
+     const q = crQuestions[crCurrentIndex];
+     crSolvedMap[q.id] = savedResult || { passed_count: 0, total_count: 0, is_solved: false, locked: true };
+     const nextIdx = nextUnsubmittedIndex();
+     renderQuestionNav(); // lock this problem's pill right away
+     btn.textContent = 'Recorded — Moving on…';
+     showToast(message, isError);
+     setTimeout(() => {
+       crBusy = false;
+       setRunSubmitDisabled(false);
+       btn.textContent = 'Submit ✓';
+       if (nextIdx === -1) {
+         finishRound();
+       } else {
+         crCurrentIndex = nextIdx;
+         renderProblem();
+       }
+     }, 1400);
+   }
+   
+   // Submit is final: ask for confirmation first (modal), then doSubmit().
    document.getElementById('crSubmitBtn').addEventListener('click', () => {
      if (crBusy) return;
      document.getElementById('crConfirmOverlay').classList.add('show');
@@ -571,7 +741,7 @@
      document.getElementById('crConfirmOverlay').classList.remove('show');
      doSubmit();
    });
-
+   
    async function doSubmit() {
      if (crBusy) return;
      if (!window.HVCodeRunner.isAvailable(crSelectedLanguage)) {
@@ -580,55 +750,87 @@
      }
      crBusy = true;
      const btn = document.getElementById('crSubmitBtn');
-     btn.disabled = true;
+     setRunSubmitDisabled(true);
      btn.textContent = 'Grading…';
    
      const q = crQuestions[crCurrentIndex];
+     const language = crSelectedLanguage;
+     const serverSide = window.HVCodeRunner.isServerSide(language);
      const wrap = document.getElementById('crResultsWrap');
      wrap.innerHTML = '<div class="cr-hint" style="padding:1rem 0;">Running your code against every test case…</div>';
    
+     // ONE id per Submit. The same id is re-used if this click has to be retried,
+     // so the server can never save two rows for one problem.
+     if (!crSubmitIds[q.id]) crSubmitIds[q.id] = newRequestId();
+     const requestId = crSubmitIds[q.id];
+   
      try {
        const sourceCode = crEditor.getValue();
-       const { cases } = await apiGet(`/api/coding/questions/${q.id}/cases?mode=submit`);
-       const clientResults = await runCasesInBrowser(crSelectedLanguage, sourceCode, cases);
-       const result = await apiPost(`/api/coding/questions/${q.id}/submit`, {
-         language: crSelectedLanguage,
+       let clientResults = [];
+       if (!serverSide) {
+         const { cases } = await apiGet(`/api/coding/questions/${q.id}/cases?mode=submit`);
+         clientResults = await runCasesInBrowser(language, sourceCode, cases);
+       }
+       const timeTaken = Math.round((Date.now() - crStartedAt) / 1000);
+       const send = () => apiPost(`/api/coding/questions/${q.id}/submit`, {
+         language,
          source_code: sourceCode,
          results: clientResults,
          attempt_id: crAttemptId,
-         time_taken_seconds: Math.round((Date.now() - crStartedAt) / 1000),
+         time_taken_seconds: timeTaken,
+         client_request_id: requestId,
        });
-       crSolvedMap[q.id] = result;
+       let result = await send();
+       if (result.job_id) {
+         const job = await crWaitForJob(result, send, (pos) => {
+           wrap.innerHTML = `<div class="cr-hint" style="padding:1rem 0;">${escapeHtml(waitingText(pos, 'Grading your answer'))}</div>`;
+         });
+         if (job.status !== 'done') {
+           // A failed Submit does NOT use up the one Submit: the student can try again.
+           wrap.innerHTML = '';
+           showToast((job.error || "Couldn't grade your code.") + ' You can press Submit again.', true);
+           return finishSubmitUi(btn);
+         }
+         result = job.result;
+       }
+   
        saveCurrentCode();
        renderResultBanner(result, false);
    
-       // Response recorded — now move on automatically. A short pause
-       // lets the candidate actually see the pass/fail banner before the
-       // next problem replaces it.
-       const nextIdx = nextUnsubmittedIndex();
-       renderQuestionNav(); // lock this problem's pill right away
-       btn.textContent = 'Recorded — Moving on…';
-       showToast(result.is_solved ? '✅ Solved! Your answer is recorded.' : `${result.passed_count}/${result.total_count} test cases passed — answer recorded.`, !result.is_solved);
+       if (result.recorded === false) {
+         // Compile error and the owner chose "a typo doesn't use up the Submit".
+         showToast('Your code did not compile. This did NOT use your Submit — fix it and Submit again.', true);
+         return finishSubmitUi(btn);
+       }
    
-       setTimeout(() => {
-         crBusy = false;
-         btn.disabled = false;
-         btn.textContent = 'Submit ✓';
-         if (nextIdx === -1) {
-           finishRound();
-         } else {
-           crCurrentIndex = nextIdx;
-           renderProblem();
-         }
-       }, 1400);
-       return; // crBusy/btn reset happens above, inside the timeout
+       // Recorded — move on automatically. A short pause lets the candidate
+       // actually see the pass/fail banner before the next problem replaces it.
+       delete crSubmitIds[q.id];
+       crAfterRecorded(
+         btn,
+         result.is_solved ? '✅ Solved! Your answer is recorded.' : `${result.passed_count}/${result.total_count} test cases passed — answer recorded.`,
+         !result.is_solved,
+         result
+       );
+       return; // crBusy/btn reset happens inside crAfterRecorded's timeout
      } catch (err) {
        console.error(err);
+       if (err.status === 409) {
+         // The server already has this problem's answer (a re-sent request, a refresh...).
+         delete crSubmitIds[q.id];
+         wrap.innerHTML = '';
+         crAfterRecorded(btn, err.message || 'You have already submitted this problem.', true);
+         return;
+       }
        wrap.innerHTML = '';
        showToast(err.message || "Couldn't submit your code. Please try again.", true);
      }
+     finishSubmitUi(btn);
+   }
+   
+   function finishSubmitUi(btn) {
      crBusy = false;
-     btn.disabled = false;
+     setRunSubmitDisabled(false);
      btn.textContent = 'Submit ✓';
    }
    
@@ -734,6 +936,7 @@
      crQuestions = [];
      crCodeByQuestion = {};
      crSolvedMap = {};
+     crSubmitIds = {};
      crCurrentIndex = 0;
      showScreen('setup');
      crRefreshAccess();

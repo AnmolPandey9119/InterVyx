@@ -37,28 +37,47 @@
 # ============================================================
 
 import json
+import threading
 from datetime import datetime
+from types import SimpleNamespace
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 import config
 from models.database import (
-    get_db, QuestionBank, CodingTestCase, CodingAttempt, CodingSubmission,
+    get_db, SessionLocal, QuestionBank, CodingTestCase, CodingAttempt, CodingSubmission,
     User, to_utc_iso,
 )
 from models.languages import (
     LANGUAGES, LANGUAGES_BY_ID, AVAILABLE_LANGUAGE_IDS,
     normalize_output, get_starter_code,
 )
-from routes.auth import get_current_user
+from routes.auth import get_current_user, security
+from models.auth_utils import decode_access_token
 from models.plans import get_round_access
 from models import executor
+from models import job_queue
 import random
 
 router = APIRouter()
+
+# ------------------------------------------------
+# Owner's decision: what happens when a Submit does not compile?
+#   True  (today's behaviour, like a strict exam): the Submit is recorded
+#         (0 passed) and uses up the one Submit; the student moves on.
+#   False: the compile error is returned, NOTHING is saved, the student
+#         stays on the problem, fixes the typo and can Submit again.
+# ------------------------------------------------
+COMPILE_ERROR_USES_SUBMIT = True
+
+# Saving a Submit = "check there is no row yet, then insert". The backend runs
+# as ONE process, so one lock makes that check+insert atomic: a double click or
+# a re-sent request can never create two rows.
+_save_lock = threading.Lock()
 
 
 # ------------------------------------------------
@@ -84,15 +103,18 @@ class RunCodeRequest(BaseModel):
     language: str
     # C / C++ / Java run on the server: send source_code, no results.
     source_code: Optional[str] = Field(None, max_length=config.MAX_SOURCE_CODE_CHARS)
-    results: List[CaseResult] = []
+    results: List[CaseResult] = Field(default_factory=list, max_length=config.MAX_CODE_TEST_CASES)
 
 
 class SubmitCodeRequest(BaseModel):
     language: str
     source_code: str = Field(..., max_length=config.MAX_SOURCE_CODE_CHARS)
-    results: List[CaseResult] = []
+    results: List[CaseResult] = Field(default_factory=list, max_length=config.MAX_CODE_TEST_CASES)
     attempt_id: Optional[int] = None
     time_taken_seconds: int = 0
+    # One id per click of Submit (the browser makes it). Re-sending the same
+    # request with the same id never creates a second row.
+    client_request_id: Optional[str] = Field(None, max_length=64, pattern=r"^[A-Za-z0-9_\-]+$")
 
 
 class FinishCodingRoundRequest(BaseModel):
@@ -147,17 +169,25 @@ def _require_available_language(language: str):
         )
 
 
-def _server_side_results(language: str, source_code: str, cases: List[CodingTestCase]):
+def _snapshot_cases(cases) -> list:
+    """Plain copies of the test cases, so a background job never touches a
+    database session that has already been closed."""
+    return [
+        SimpleNamespace(id=tc.id, input=tc.input, expected_output=tc.expected_output,
+                        is_sample=tc.is_sample, order_index=tc.order_index)
+        for tc in sorted(cases, key=lambda t: t.order_index)
+    ]
+
+
+def _server_side_results(language: str, source_code: str, cases):
     """C / C++ / Java: compile and run on the server (models/executor.py).
-    Returns (client_results, compile_error) so the same _grade_cases path
-    can grade them. Nothing the browser says is trusted for these."""
+    Runs INSIDE a queue job (models/job_queue.py), never in the web request.
+    Returns (client_results, compile_error) so the same _grade_cases path can
+    grade them. Nothing the browser says is trusted for these. Executor
+    errors (busy / unavailable) propagate to the queue, which turns them into
+    a friendly failed job."""
     ordered = sorted(cases, key=lambda t: t.order_index)
-    try:
-        out = executor.run_cases(language, source_code, [tc.input for tc in ordered])
-    except executor.ExecutorBusy:
-        raise HTTPException(status_code=503, detail="The code runner is busy right now. Please try again in a few seconds.")
-    except FileNotFoundError:
-        raise HTTPException(status_code=503, detail="This language isn't installed on the server right now.")
+    out = executor.run_cases(language, source_code, [tc.input for tc in ordered])
     if out["compile_error"]:
         return [], out["compile_error"]
     results = [
@@ -165,6 +195,22 @@ def _server_side_results(language: str, source_code: str, cases: List[CodingTest
         for tc, r in zip(ordered, out["results"])
     ]
     return results, None
+
+
+def _job_accepted(job, created: bool = True) -> JSONResponse:
+    return JSONResponse(
+        status_code=202,
+        content={
+            "job_id": job.id,
+            "status": job.state,
+            "kind": job.kind,
+            "queue_position": job_queue.queue.queue_position(job),
+        },
+    )
+
+
+def _too_many(detail: str, retry_after: int) -> HTTPException:
+    return HTTPException(status_code=429, detail=detail, headers={"Retry-After": str(max(1, retry_after))})
 
 
 def _grade_cases(cases: List[CodingTestCase], client_results: List[CaseResult], compile_error: Optional[str] = None) -> dict:
@@ -281,7 +327,33 @@ def get_cases(
 
 
 # ------------------------------------------------
+# Light login check for the long-poll endpoint.
+# get_current_user keeps its database session open until the response is
+# sent. A long-poll waits up to 20 s, and 100 students polling would pin
+# 100 database connections. This version reads the user, closes the
+# session immediately, and only then waits.
+# ------------------------------------------------
+def get_current_user_light(credentials=Depends(security)):
+    payload = decode_access_token(credentials.credentials)
+    if not payload:
+        raise HTTPException(status_code=401, detail="Invalid or expired token")
+    db = SessionLocal()
+    try:
+        user = db.query(User).filter(User.id == payload.get("user_id")).first()
+        user_id = user.id if user else None
+    finally:
+        db.close()
+    if user_id is None:
+        raise HTTPException(status_code=401, detail="User not found")
+    return SimpleNamespace(id=user_id)
+
+
+# ------------------------------------------------
 # POST /coding/questions/{id}/run -- sample cases only, not saved
+#   Python / JavaScript, or C / C++ / Java run in the browser (results sent):
+#                        graded right here, answer in this response (200).
+#   C / C++ / Java without browser results (server fallback):
+#                        202 {"job_id"}; poll GET /coding/jobs/{job_id}.
 # ------------------------------------------------
 @router.post("/coding/questions/{question_id}/run")
 def run_code(
@@ -297,17 +369,144 @@ def run_code(
     if not sample_cases:
         raise HTTPException(status_code=400, detail="This question has no sample test cases to run against")
 
-    if payload.language in executor.SERVER_LANGUAGES:
-        if not payload.source_code or not payload.source_code.strip():
-            raise HTTPException(status_code=400, detail="Write some code first.")
-        results, compile_error = _server_side_results(payload.language, payload.source_code, sample_cases)
-        return _grade_cases(sample_cases, results, compile_error)
+    # Python / JavaScript always run in the browser. C / C++ / Java ALSO run in the
+    # browser now (js/native-runner.js, WebAssembly): the browser then sends the outputs it
+    # got and we only compare them with the expected output, exactly like Python.
+    # Run is practice only (nothing is saved, no score), so trusting the browser here is
+    # fine. A Run WITHOUT browser results is the fallback (old browser, low memory, a
+    # program that needs the real compiler): the server compiles it through the queue.
+    # SUBMIT is never trusted to the browser: see submit_code().
+    if payload.language not in executor.SERVER_LANGUAGES or payload.results:
+        return _grade_cases(sample_cases, payload.results)
 
-    return _grade_cases(sample_cases, payload.results)
+    if not payload.source_code or not payload.source_code.strip():
+        raise HTTPException(status_code=400, detail="Write some code first.")
+
+    # Soft limits (fair use). Friendly messages, HTTP 429 + Retry-After.
+    limited = job_queue.run_limiter.check(current_user.id, question_id)
+    if limited:
+        reason, retry_after = limited
+        if reason == "interval":
+            raise _too_many(f"Please wait {retry_after} second{'s' if retry_after != 1 else ''} before running this problem again.", retry_after)
+        raise _too_many(
+            f"You have used today's {config.CODE_RUN_DAILY_LIMIT} test runs for this problem. "
+            "You can still Submit, or try again tomorrow.", retry_after)
+
+    snapshot = _snapshot_cases(sample_cases)
+    language, source = payload.language, payload.source_code
+
+    def work():
+        results, compile_error = _server_side_results(language, source, snapshot)
+        return _grade_cases(snapshot, results, compile_error)
+
+    try:
+        job, _created = job_queue.queue.enqueue("run", current_user.id, work)
+    except job_queue.UserBusy as busy:
+        raise _too_many("Your previous run is still in progress. Please wait for it to finish.", busy.retry_after)
+    job_queue.run_limiter.record(current_user.id, question_id)
+    return _job_accepted(job)
 
 
 # ------------------------------------------------
-# POST /coding/questions/{id}/submit -- full grading, saved
+# Saving a Submit (shared by the browser-run path and the queue jobs)
+# ------------------------------------------------
+def _submission_payload(sub: CodingSubmission) -> dict:
+    """The response a Submit returns, rebuilt from a saved row (used for
+    re-sent requests, so they get exactly the same answer)."""
+    try:
+        results = json.loads(sub.test_results) if sub.test_results else []
+    except ValueError:
+        results = []
+    return {
+        "submission_id": sub.id,
+        "recorded": True,
+        "passed_count": sub.passed_count,
+        "total_count": sub.total_count,
+        "is_solved": sub.is_solved,
+        "compile_error": sub.compile_error,
+        "results": results,
+    }
+
+
+def _find_replay(db: Session, user_id: int, question_id: int, client_request_id: Optional[str]):
+    if not client_request_id:
+        return None
+    return db.query(CodingSubmission).filter(
+        CodingSubmission.user_id == user_id,
+        CodingSubmission.question_id == question_id,
+        CodingSubmission.client_request_id == client_request_id,
+    ).first()
+
+
+def _already_submitted(db: Session, user_id: int, attempt_id: Optional[int], question_id: int) -> bool:
+    """Submit is final: one SAVED submission per (student, round attempt,
+    problem). Without an attempt_id (Question Bank practice) there is no limit."""
+    if attempt_id is None:
+        return False
+    return db.query(CodingSubmission.id).filter(
+        CodingSubmission.user_id == user_id,
+        CodingSubmission.attempt_id == attempt_id,
+        CodingSubmission.question_id == question_id,
+    ).first() is not None
+
+
+ALREADY_SUBMITTED_MSG = "You have already submitted this problem. Each problem can be submitted only once."
+
+
+def _save_submission(db: Session, user_id: int, question_id: int, payload: SubmitCodeRequest, outcome: dict) -> dict:
+    """Grades are already computed in `outcome`. Saves ONE row, or returns the
+    answer that was already saved. Raises HTTPException(409) if the problem
+    was submitted before with a different request."""
+    with _save_lock:
+        replay = _find_replay(db, user_id, question_id, payload.client_request_id)
+        if replay:
+            return _submission_payload(replay)
+        if _already_submitted(db, user_id, payload.attempt_id, question_id):
+            raise HTTPException(status_code=409, detail=ALREADY_SUBMITTED_MSG)
+        if payload.attempt_id is not None:
+            attempt = db.query(CodingAttempt).filter(CodingAttempt.id == payload.attempt_id).first()
+            if attempt is not None and attempt.status != "in_progress":
+                raise HTTPException(status_code=400, detail="This coding round has already ended.")
+
+        submission = CodingSubmission(
+            attempt_id=payload.attempt_id,
+            user_id=user_id,
+            question_id=question_id,
+            language=payload.language,
+            source_code=payload.source_code,
+            passed_count=outcome["passed_count"],
+            total_count=outcome["total_count"],
+            is_solved=(outcome["total_count"] > 0 and outcome["passed_count"] == outcome["total_count"]),
+            test_results=json.dumps(outcome["results"]),
+            compile_error=outcome["compile_error"],
+            time_taken_seconds=max(0, payload.time_taken_seconds or 0),
+            client_request_id=payload.client_request_id,
+        )
+        db.add(submission)
+        db.commit()
+        db.refresh(submission)
+        return _submission_payload(submission)
+
+
+def _not_saved_payload(outcome: dict) -> dict:
+    """COMPILE_ERROR_USES_SUBMIT = False: show the compile error, save nothing."""
+    return {
+        "submission_id": None,
+        "recorded": False,
+        "passed_count": outcome["passed_count"],
+        "total_count": outcome["total_count"],
+        "is_solved": False,
+        "compile_error": outcome["compile_error"],
+        "results": outcome["results"],
+    }
+
+
+# ------------------------------------------------
+# POST /coding/questions/{id}/submit -- full grading, saved, FINAL
+#   Python / JavaScript: graded here, saved here, answer in this response.
+#   C / C++ / Java:      202 {"job_id"}; the SERVER saves the result when the
+#                        job finishes (so a closed tab loses nothing).
+#   409 if this problem was already submitted in this round attempt.
 # ------------------------------------------------
 @router.post("/coding/questions/{question_id}/submit")
 def submit_code(
@@ -317,6 +516,12 @@ def submit_code(
     db: Session = Depends(get_db),
 ):
     _require_available_language(payload.language)
+
+    # A re-sent request (same client_request_id) gets the saved answer back --
+    # checked first, so it also works after the round has been finished.
+    replay = _find_replay(db, current_user.id, question_id, payload.client_request_id)
+    if replay:
+        return _submission_payload(replay)
 
     q = _get_question_or_404(db, question_id)
     all_cases = list(q.test_cases)
@@ -338,37 +543,70 @@ def submit_code(
         if question_id not in json.loads(attempt.question_ids):
             raise HTTPException(status_code=400, detail="This question isn't part of that coding round")
 
-    if payload.language in executor.SERVER_LANGUAGES:
-        results, compile_error = _server_side_results(payload.language, payload.source_code, all_cases)
-        outcome = _grade_cases(all_cases, results, compile_error)
-    else:
+    # Submit is final. Checked BEFORE running any code: removing the
+    # Previous button does not stop someone calling this API directly.
+    if _already_submitted(db, current_user.id, payload.attempt_id, question_id):
+        raise HTTPException(status_code=409, detail=ALREADY_SUBMITTED_MSG)
+
+    if payload.language not in executor.SERVER_LANGUAGES:
         outcome = _grade_cases(all_cases, payload.results)
+        return _save_submission(db, current_user.id, question_id, payload, outcome)
 
-    submission = CodingSubmission(
-        attempt_id=payload.attempt_id,
-        user_id=current_user.id,
-        question_id=question_id,
-        language=payload.language,
-        source_code=payload.source_code,
-        passed_count=outcome["passed_count"],
-        total_count=outcome["total_count"],
-        is_solved=(outcome["total_count"] > 0 and outcome["passed_count"] == outcome["total_count"]),
-        test_results=json.dumps(outcome["results"]),
-        compile_error=outcome["compile_error"],
-        time_taken_seconds=max(0, payload.time_taken_seconds or 0),
-    )
-    db.add(submission)
-    db.commit()
-    db.refresh(submission)
+    if not payload.source_code.strip():
+        raise HTTPException(status_code=400, detail="Write some code first.")
 
-    return {
-        "submission_id": submission.id,
-        "passed_count": submission.passed_count,
-        "total_count": submission.total_count,
-        "is_solved": submission.is_solved,
-        "compile_error": submission.compile_error,
-        "results": outcome["results"],
-    }
+    snapshot = _snapshot_cases(all_cases)
+    user_id = current_user.id
+
+    def work():
+        results, compile_error = _server_side_results(payload.language, payload.source_code, snapshot)
+        outcome = _grade_cases(snapshot, results, compile_error)
+        if outcome["compile_error"] and not COMPILE_ERROR_USES_SUBMIT:
+            return _not_saved_payload(outcome)
+        # Own short database session: the request's session is long closed.
+        job_db = SessionLocal()
+        try:
+            return _save_submission(job_db, user_id, question_id, payload, outcome)
+        except HTTPException as exc:      # 409 / round ended -> a readable failed job
+            raise job_queue.JobError(str(exc.detail), code="conflict" if exc.status_code == 409 else "rejected")
+        finally:
+            job_db.close()
+
+    try:
+        job, _created = job_queue.queue.enqueue("submit", user_id, work, payload.client_request_id)
+    except job_queue.UserBusy as busy:
+        raise _too_many("Your previous answer is still being graded. Please wait for it to finish.", busy.retry_after)
+    return _job_accepted(job)
+
+
+# ------------------------------------------------
+# GET /coding/jobs/{job_id}?wait=20 -- async long-poll
+# Returns as soon as the job is done/failed, or after `wait` seconds with
+# its current state. Uses an asyncio event: no worker thread is held while
+# waiting. Only the student who made the job can read it.
+# 404 = unknown job (finished long ago, or the server restarted): the
+# browser then re-sends the same request with the same client_request_id.
+# ------------------------------------------------
+@router.get("/coding/jobs/{job_id}")
+async def get_job(
+    job_id: str,
+    wait: int = Query(0, ge=0, le=20),
+    current_user=Depends(get_current_user_light),
+):
+    job = job_queue.queue.get(job_id)
+    if job is None or job.user_id != current_user.id:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if wait and not job.is_finished:
+        await job_queue.queue.wait(job, wait)
+    body = {"job_id": job.id, "kind": job.kind, "status": job.state}
+    if job.state == job_queue.QUEUED:
+        body["queue_position"] = job_queue.queue.queue_position(job)
+    elif job.state == job_queue.DONE:
+        body["result"] = job.result
+    elif job.state == job_queue.FAILED:
+        body["error"] = job.error
+        body["error_code"] = job.error_code
+    return body
 
 
 # ------------------------------------------------

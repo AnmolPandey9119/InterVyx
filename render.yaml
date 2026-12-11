@@ -17,5 +17,14 @@ services:
         sync: false
       - key: DEBUG
         value: "False"
-      - key: CODE_EXEC_MAX_CONCURRENT
-        value: "2"
+      # ---- Coding round (C / C++ / Java). Safe defaults; change only if told to. ----
+      - key: CODE_EXEC_MAX_CONCURRENT   # programs compiled at once. 1 = right for 1 CPU (Render Standard)
+        value: "1"
+      - key: CODE_EXEC_JOB_TTL          # seconds a finished result is kept
+        value: "600"
+      - key: CODE_EXEC_JOB_MAX_WAIT     # seconds before a waiting job fails with a friendly message
+        value: "120"
+      # CODE_EXEC_DISPATCHERS is left unset on purpose (= same as CODE_EXEC_MAX_CONCURRENT).
+      # ---- Interview: hard cap on AI calls per interview (30 questions + sign-off + report + retries) ----
+      - key: INTERVIEW_MAX_CHAT_CALLS
+        value: "40"

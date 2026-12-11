@@ -135,7 +135,29 @@ except ImportError:
 # sandboxed with rlimits + a scrubbed env + the `nobody` user, and graded
 # directly by the server. Needs the Docker deploy, not native Python.
 # ============================================================
-MAX_SOURCE_CODE_CHARS = 20000   # sanity cap so nobody pastes a multi-MB file into the editor
+MAX_SOURCE_CODE_CHARS = 50000   # sanity cap so nobody pastes a multi-MB file into the editor (same as the compiler service)
+MAX_CODE_TEST_CASES = 50        # most test cases one run/submit may execute (same as the compiler service)
+
+
+def _env_int(name: str, default: int) -> int:
+    try:
+        return int(os.getenv(name, default))
+    except (TypeError, ValueError):
+        return default
+
+
+# ---- Job queue for C / C++ / Java (models/job_queue.py) --------------------
+# Everything has a safe default; none of these need to be set on Render.
+CODE_EXEC_JOB_TTL = max(30, _env_int("CODE_EXEC_JOB_TTL", 600))            # keep finished results this long (s)
+CODE_EXEC_JOB_MAX_WAIT = max(10, _env_int("CODE_EXEC_JOB_MAX_WAIT", 120))  # a job waiting longer than this fails (s)
+# CODE_EXEC_DISPATCHERS: how many jobs run at once. 0 / unset = same as the
+# number of compile slots (CODE_EXEC_MAX_CONCURRENT).
+CODE_EXEC_DISPATCHERS = _env_int("CODE_EXEC_DISPATCHERS", 0)
+
+# ---- Soft limits on "Run" for server-run languages ------------------------
+CODE_RUN_MIN_INTERVAL_SECONDS = max(0, _env_int("CODE_RUN_MIN_INTERVAL_SECONDS", 5))   # between Runs, per student+problem
+CODE_RUN_DAILY_LIMIT = max(1, _env_int("CODE_RUN_DAILY_LIMIT", 30))                    # Runs per student+problem per 24 h
+
 
 # ============================================================
 # LIMITS

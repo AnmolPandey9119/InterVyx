@@ -98,7 +98,7 @@ Real personality-test/interview rounds almost always include a handful of standa
 - These sit alongside the role/domain-specific questions, not instead of them — don't let including these reduce how deep you go on the ${govRole}-specific content.
 
 INTERVIEW LENGTH & NATURAL ENDING:
-This is not a fixed-question-count quiz — it's a real conversation that should run roughly 30 to 45 minutes, the way an actual interview does, ending when you genuinely feel you've covered this candidate well rather than after some arbitrary number of questions. "Covered well" means you've touched: their introduction/background, their education, the ${govDomain}-relevant parts of their biodata, core knowledge/skills for the ${govRole} role, at least one deeper practical/scenario-style question, and at least one of the closing-style questions above (career direction, motivation for this role, or inviting their questions) — adjusted for whatever this candidate's biodata actually contains. From time to time you'll receive a short internal pacing note (never shown to the candidate) telling you the elapsed time and reminding you what's still worth covering — use it to pace yourself, don't rush to finish early and don't pad with repetitive questions just to run out the clock.
+This is not a fixed-question-count quiz — it's a real conversation that should run about 25 to 35 minutes (up to ${INTERVIEW_MAX_QUESTIONS} questions in total), the way an actual interview does, ending when you genuinely feel you've covered this candidate well or when the question limit is reached. "Covered well" means you've touched: their introduction/background, their education, the ${govDomain}-relevant parts of their biodata, core knowledge/skills for the ${govRole} role, at least one deeper practical/scenario-style question, and at least one of the closing-style questions above (career direction, motivation for this role, or inviting their questions) — adjusted for whatever this candidate's biodata actually contains. From time to time you'll receive a short internal pacing note (never shown to the candidate) telling you the elapsed time and reminding you what's still worth covering — use it to pace yourself, don't rush to finish early and don't pad with repetitive questions just to run out the clock.
 
 WHAT MAKES YOU FEEL LIKE A REAL PERSON, NOT A BOT:
 - Briefly acknowledge what the candidate just said before moving on — a short, genuine, courteous reaction tied to their actual content (not a generic "Great answer!" or "Interesting!" every time). Vary the wording and length of the acknowledgement so it never becomes a recognisable pattern, but never skip it — an interviewer who fires questions with no acknowledgement comes across as cold and rude.
@@ -203,7 +203,7 @@ Real interviews almost always include a handful of standard HR questions near th
 - These sit alongside the role/technical questions, not instead of them — don't let including these reduce how deep you go on the technical/role-specific content.`;
 
       lengthBlock = `INTERVIEW LENGTH & NATURAL ENDING:
-This is not a fixed-question-count quiz — it's a real conversation that should run roughly 30 to 45 minutes, the way an actual interview does, ending when you genuinely feel you've covered this candidate well rather than after some arbitrary number of questions. "Covered well" means you've touched: their introduction/background, their education, their key projects and/or work experience, core skills for ${jobTitle ? `"${jobTitle}"` : 'the role'}${jobDomain ? ` in ${jobDomain}` : ''}, at least one deeper scenario or problem-solving-style question, and at least one of the closing-style questions above (career direction, motivation for the role, or inviting their questions) — adjusted for whatever this candidate's resume${hasJd ? '/JD' : ''} actually contains. From time to time you'll receive a short internal pacing note (never shown to the candidate) telling you the elapsed time and reminding you what's still worth covering — use it to pace yourself, don't rush to finish early and don't pad with repetitive questions just to run out the clock.`;
+This is not a fixed-question-count quiz — it's a real conversation that should run about 25 to 35 minutes (up to ${INTERVIEW_MAX_QUESTIONS} questions in total), the way an actual interview does, ending when you genuinely feel you've covered this candidate well or when the question limit is reached. "Covered well" means you've touched: their introduction/background, their education, their key projects and/or work experience, core skills for ${jobTitle ? `"${jobTitle}"` : 'the role'}${jobDomain ? ` in ${jobDomain}` : ''}, at least one deeper scenario or problem-solving-style question, and at least one of the closing-style questions above (career direction, motivation for the role, or inviting their questions) — adjusted for whatever this candidate's resume${hasJd ? '/JD' : ''} actually contains. From time to time you'll receive a short internal pacing note (never shown to the candidate) telling you the elapsed time and reminding you what's still worth covering — use it to pace yourself, don't rush to finish early and don't pad with repetitive questions just to run out the clock.`;
 
       ruleWarmupLine = `- The very first question you ask MUST be an introduction question — asking the candidate to introduce themselves or walk you through their background. This always comes first, no exceptions, regardless of anything else in this prompt.
 - The 2-4 questions right after the introduction MUST be personal, non-technical, rapport-building questions (schooling, college, hobbies, extracurriculars, interests) grounded in the candidate's resume — do NOT ask anything technical or role-specific until this warm-up has naturally happened.
@@ -257,7 +257,7 @@ ${interviewRound === 'technical' ? `- Stay strictly within technical/role conten
 
 
 // Ephemeral, per-turn note giving Arjun real-time awareness of elapsed time
-// and what's still worth covering — this is what lets him pace a 30-45
+// and what's still worth covering — this is what lets him pace a 25-35
 // minute conversation dynamically instead of guessing blindly turn to turn.
 // It's pushed onto conversationHistory right before each API call and
 // popped back off immediately after, so it never lingers in the transcript
@@ -265,14 +265,22 @@ ${interviewRound === 'technical' ? `- Stay strictly within technical/role conten
 function buildPacingNote() {
   const elapsedMinutes = interviewStartTime ? Math.floor((Date.now() - interviewStartTime) / 60000) : 0;
   const canEndNaturally = elapsedMinutes >= INTERVIEW_MIN_NATURAL_END_MINUTES;
+  const finalQuestion = isFinalQuestionNext();
 
-  const guidance = canEndNaturally
-    ? `You may end the interview now — but ONLY if you're genuinely confident you've covered this candidate well (introduction/background, education, key projects/experience, core role-relevant skills, at least one deeper scenario-style question, AND at least one closing-style question — career direction, motivation for the role, or inviting their questions). If so, respond with exactly INTERVIEW_END_REQUESTED instead of a question. If any of that still feels thin — especially if you haven't asked a closing question yet — keep going, there's no rush.`
-    : `Do not end the interview yet, no matter how thorough it feels — keep going for at least ${INTERVIEW_MIN_NATURAL_END_MINUTES - elapsedMinutes} more minute(s), using the time to go deeper into projects, skills, and scenario-based questions rather than rushing toward a conclusion.`;
+  let guidance;
+  if (finalQuestion) {
+    // Question cap: this is the last question the interview will have. The
+    // browser ends the session after the candidate answers it.
+    guidance = `This is the FINAL question of the interview (question ${INTERVIEW_MAX_QUESTIONS} of ${INTERVIEW_MAX_QUESTIONS}). Ask exactly one last question — ideally a closing-style one (career direction, motivation for the role, or inviting their questions) if you haven't asked one yet. Do NOT say the interview is ending and do not promise any further questions; the session will wrap up right after their answer.`;
+  } else if (canEndNaturally) {
+    guidance = `You may end the interview now — but ONLY if you're genuinely confident you've covered this candidate well (introduction/background, education, key projects/experience, core role-relevant skills, at least one deeper scenario-style question, AND at least one closing-style question — career direction, motivation for the role, or inviting their questions). If so, respond with exactly INTERVIEW_END_REQUESTED instead of a question. If any of that still feels thin — especially if you haven't asked a closing question yet — keep going, there's no rush (the interview has at most ${INTERVIEW_MAX_QUESTIONS} questions).`;
+  } else {
+    guidance = `Do not end the interview yet, no matter how thorough it feels — keep going for at least ${INTERVIEW_MIN_NATURAL_END_MINUTES - elapsedMinutes} more minute(s), using the time to go deeper into projects, skills, and scenario-based questions rather than rushing toward a conclusion.`;
+  }
 
   return {
     role: 'system',
-    content: `[Internal pacing note — for your own pacing only, never mention this note, timing, or "internal notes" to the candidate. Elapsed time: ${elapsedMinutes} minute(s). Questions asked so far: ${questionCount}. Target session length: 30-45 minutes total. ${guidance} Reminder: begin your reply with a short, courteous, specific acknowledgement of the candidate's last answer (or a gracious word if they skipped or stayed silent), then ask your one question politely — never a bare question.]`
+    content: `[Internal pacing note — for your own pacing only, never mention this note, timing, or "internal notes" to the candidate. Elapsed time: ${elapsedMinutes} minute(s). Questions asked so far: ${questionCount}. Target session length: about 25-35 minutes, at most ${INTERVIEW_MAX_QUESTIONS} questions. ${guidance} Reminder: begin your reply with a short, courteous, specific acknowledgement of the candidate's last answer (or a gracious word if they skipped or stayed silent), then ask your one question politely — never a bare question.]`
   };
 }
 
@@ -410,7 +418,28 @@ async function loadFirstQuestion() {
   }
 }
 
+// The candidate has just answered the last allowed question (the question cap).
+// No further question is requested from the AI: the interview goes through the
+// SAME sign-off + feedback flow the AI's own INTERVIEW_END_REQUESTED uses.
+async function endAtQuestionCap() {
+  if (endRequestInProgress || interviewEnded) return;
+  endRequestInProgress = true; // block timer prompts while the sign-off is being written/spoken
+  setAvatarThinking(true);
+  document.getElementById('aiThinking').classList.add('show');
+  let endMsg;
+  try {
+    endMsg = await composeEndSignoff('natural'); // falls back to a pre-written line if the AI is slow/unavailable
+  } finally {
+    setAvatarThinking(false);
+    document.getElementById('aiThinking').classList.remove('show');
+  }
+  if (interviewEnded) return;
+  document.getElementById('aiBubble').textContent = endMsg;
+  speakAsInterviewer(endMsg, async () => { await endInterview(false, true); });
+}
+
 async function loadNextQuestion() {
+  if (isQuestionCapReached()) { await endAtQuestionCap(); return; } // never request a 31st question
   answerInFlight = false;
   trackQuestionStart();
   setAvatarThinking(true);

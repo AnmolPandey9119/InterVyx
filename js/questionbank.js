@@ -404,17 +404,39 @@
        : `/api/coding/questions/${qbEditorQuestion.id}/submit`;
 
      try {
-       const serverSide = window.HVCodeRunner.isServerSide(language);
-       const { cases } = serverSide ? { cases: [] } : await apiGet(`/api/coding/questions/${qbEditorQuestion.id}/cases?mode=${mode}`);
-       const clientResults = [];
-       for (const c of cases) {
-         const r = await window.HVCodeRunner.run(language, sourceCode, c.input);
-         clientResults.push({ case_id: c.case_id, actual_output: r.output || '', error: r.error || null, timed_out: !!r.timed_out });
+       // RUN of C/C++/Java happens in this browser when possible; SUBMIT of C/C++/Java is always graded on the server.
+       let serverSide = mode === 'run' ? !window.HVCodeRunner.runsInBrowser(language) : window.HVCodeRunner.submitsOnServer(language);
+       let clientResults = [];
+       if (!serverSide) {
+         const { cases } = await apiGet(`/api/coding/questions/${qbEditorQuestion.id}/cases?mode=${mode}`);
+         try {
+           for (const c of cases) {
+             const r = await window.HVCodeRunner.run(language, sourceCode, c.input);
+             clientResults.push({ case_id: c.case_id, actual_output: r.output || '', error: r.error || null, timed_out: !!r.timed_out });
+           }
+         } catch (e) {
+           if (e && e.fallbackToServer) { serverSide = true; clientResults = []; }   // the server runs it instead
+           else if (e && e.compileError) {
+             wrap.innerHTML = `<div class="qb-result-banner-run fail">Compile error</div><pre class="qb-coding-note" style="white-space:pre-wrap;color:#f87171;">${escapeHtml(e.compileError)}</pre>`;
+             return;
+           } else { throw e; }
+         }
        }
-       const body = mode === 'run'
-         ? { language, source_code: sourceCode, results: clientResults }
-         : { language, source_code: sourceCode, results: clientResults };
-       const result = await apiPost(path, body);
+       const body = { language, source_code: sourceCode, results: clientResults };
+       let result = await apiPost(path, body);
+       if (result.job_id) {
+         // C/C++/Java on the server: wait for the queue (never a "busy" error).
+         const send = () => apiPost(path, body);
+         const job = await window.HVCodeRunner.waitForJob(result, send, (pos) => {
+           wrap.innerHTML = `<div class="qb-coding-note">${pos > 0 ? `Waiting in line — ${pos} ahead of you. It will start automatically.` : 'Running on the server… (compiling can take a few seconds)'}</div>`;
+         });
+         if (job.status !== 'done') {
+           wrap.innerHTML = '';
+           showToast(job.error || `Couldn't ${mode} your code. Please try again.`, true);
+           return;
+         }
+         result = job.result;
+       }
        const total = result.total_count;
        const passed = result.passed_count;
        const bannerLabel = mode === 'run'

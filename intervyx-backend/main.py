@@ -9,6 +9,7 @@ import logging
 
 import config
 from models.database import init_db
+from models import executor, job_queue
 from routes import auth, interviews, admin, visits, payments, assistant, questions, aptitude, coding, analytics, leaderboard, org_portal
 
 # ============================================================
@@ -43,6 +44,7 @@ app.add_middleware(
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["Retry-After"],   # so the browser can read "try again in N seconds" (HTTP 429)
 )
 
 # ============================================================
@@ -100,12 +102,32 @@ async def root():
 
 @app.get("/api/health")
 async def health():
-    return {"status": "ok", "database": True}
+    # Small, cheap numbers for whoever looks after the server. This endpoint
+    # also serves as Render's health check, so it must NEVER raise.
+    body = {"status": "ok", "database": True}
+    try:
+        runner = executor.status()
+        queue = job_queue.queue.stats()
+        body["code_runner"] = runner                # mode, slots, running, waiting, cache...
+        body["code_queue"] = {                      # the line students wait in
+            "running": queue["running"],
+            "waiting": queue["waiting"],
+            "slots": runner.get("slots", queue["dispatchers"]),
+            "oldest_wait_seconds": queue["oldest_wait_seconds"],
+            "longest_wait_seconds": queue["longest_wait_seconds"],
+            "failed_total": queue["failed"],
+            "expired_total": queue["expired"],
+        }
+    except Exception:
+        logger.exception("health: could not read code runner status")
+    return body
 
 @app.on_event("startup")
 async def startup_event():
     init_db()
     logger.info("Database ready")
+    job_queue.queue.start()      # dispatcher threads for C / C++ / Java Run + Submit
+    logger.info("Code job queue started: %s dispatcher(s)", job_queue.queue.dispatchers)
     logger.info(f"Server running at http://localhost:{config.PORT}")
     logger.info(f"API docs at http://localhost:{config.PORT}/docs")
 

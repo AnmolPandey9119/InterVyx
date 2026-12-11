@@ -20,6 +20,7 @@
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from sqlalchemy import func
 from sqlalchemy.orm import Session, object_session
 from datetime import timedelta, datetime, date
 from typing import Optional
@@ -108,7 +109,24 @@ async def admin_login(payload: AdminLogin, request: Request):
 @router.get("/admin/stats")
 async def get_stats(db: Session = Depends(get_db), _admin=Depends(get_current_admin)):
     visit_row = db.query(SiteVisit).first()
+
+    # Real AI token usage (recorded by /api/chat). Only interviews that have
+    # data count towards the average, so old rows don't drag it down.
+    tok_in, tok_out, tracked = db.query(
+        func.coalesce(func.sum(Interview.ai_input_tokens), 0),
+        func.coalesce(func.sum(Interview.ai_output_tokens), 0),
+        func.count(Interview.id),
+    ).filter(
+        (func.coalesce(Interview.ai_input_tokens, 0) + func.coalesce(Interview.ai_output_tokens, 0)) > 0
+    ).one()
+    tok_in, tok_out, tracked = int(tok_in), int(tok_out), int(tracked)
+
     return {
+        "ai_input_tokens_total": tok_in,
+        "ai_output_tokens_total": tok_out,
+        "interviews_with_token_data": tracked,
+        "avg_ai_input_tokens_per_interview": round(tok_in / tracked) if tracked else 0,
+        "avg_ai_output_tokens_per_interview": round(tok_out / tracked) if tracked else 0,
         "total_users": db.query(User).count(),
         "total_interviews": db.query(Interview).count(),
         "completed_interviews": db.query(Interview).filter(Interview.status == "completed").count(),
@@ -1003,6 +1021,8 @@ def _serialize_interview(
         "government_domain": interview.government_domain,
         "government_role": interview.government_role,
         "candidate_summary": interview.candidate_summary,
+        "ai_input_tokens": interview.ai_input_tokens,
+        "ai_output_tokens": interview.ai_output_tokens,
     }
     if include_details:
         data["questions"] = [

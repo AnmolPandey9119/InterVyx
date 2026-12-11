@@ -2,12 +2,13 @@
    Intervyx — In-browser code execution engine
    File: js/code-runner.js
 
-   Replaces the old JDoodle-backed server execution for Python and
-   JavaScript: both now run entirely in the candidate's own browser,
-   so there's no external "~20 calls/day, shared across everyone"
-   quota to run out of. C, C++, and Java have no in-browser runtime
-   here (yet) and are marked "Coming soon" in the UI — see coding.js /
-   questionbank.js's language dropdowns.
+   Python and JavaScript run entirely in the candidate's own browser.
+   C, C++ and Java now ALSO RUN in the browser (js/native-runner.js:
+   Clang and javac+TeaVM compiled to WebAssembly, loaded on demand), but
+   SUBMIT for C, C++ and Java is always compiled and graded on the server
+   (real gcc / g++ / JDK, models/executor.py): hidden tests never reach
+   the browser. If the browser engine is unavailable or cannot handle a
+   program, Run quietly falls back to the server (job queue).
 
    IMPORTANT — this file only ever produces an *actual_output* string
    (plus error/timeout info) for a given (source_code, stdin) pair. It
@@ -19,18 +20,23 @@
 
    Exposes: window.HVCodeRunner = {
      AVAILABLE_LANGUAGES: ['python', 'javascript', 'c', 'cpp', 'java'],
-     isServerSide(languageId) -> bool   // C/C++/Java: graded by the backend
+     submitsOnServer(languageId) -> bool // C/C++/Java: Submit is graded by the backend
+     isServerSide(languageId)    -> bool // old name of submitsOnServer
+     runsInBrowser(languageId)   -> bool // Run happens in this browser (false = ask the server)
      isAvailable(languageId) -> bool,
      preload(languageId) -> Promise<void>   // warm up Pyodide early
      run(languageId, sourceCode, stdin, timeoutMs) ->
        Promise<{ output: string, error: string|null, timed_out: boolean }>
+       (C/C++/Java may throw an Error with .compileError (show it to the student)
+        or .fallbackToServer (use the server for this Run))
+     waitForJob(firstResponse, resend, onWaiting) -> finished server job (shared by coding.js / questionbank.js)
    }
    ════════════════════════════════════════════════ */
 
 (function () {
   const BROWSER_LANGUAGES = ['python', 'javascript'];
-  // C / C++ / Java are compiled and run on the backend (models/executor.py);
-  // the browser just sends the source and the server grades it.
+  // C / C++ / Java: SUBMIT is compiled and graded on the backend (models/executor.py).
+  // RUN happens in the browser when this browser can do it (native-runner.js).
   const SERVER_LANGUAGES = ['c', 'cpp', 'java'];
   const AVAILABLE_LANGUAGES = [...BROWSER_LANGUAGES, ...SERVER_LANGUAGES];
   const DEFAULT_TIMEOUT_MS = 8000; // mirrors the old CODE_RUN_TIMEOUT_SECONDS
@@ -181,6 +187,97 @@ _hv_stderr = io.StringIO()
   }
 
   // ────────────────────────────────────────────
+  // C / C++ / Java in the browser (js/native-runner.js, loaded on demand)
+  // ────────────────────────────────────────────
+  const SELF_DIR = new URL('.', (document.currentScript && document.currentScript.src) || location.href).href;
+  let nativePromise = null;
+  const brokenNative = {};   // languageId -> true once the browser engine failed to load (use the server from then on)
+
+  function loadNative() {
+    if (!nativePromise) {
+      nativePromise = loadScript(new URL('native-runner.js', SELF_DIR).href).then(() => window.HVNative);
+      nativePromise.catch(() => { nativePromise = null; });
+    }
+    return nativePromise;
+  }
+
+  // Quick yes/no without loading anything (the real engine re-checks).
+  function nativeCapable(id) {
+    if (window.INTERVYX_DISABLE_BROWSER_RUN) return false;
+    if (typeof Worker === 'undefined' || typeof WebAssembly === 'undefined') return false;
+    if (brokenNative[id]) return false;
+    if (id === 'java') {
+      try { return WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 95, 1, 120, 0])); } catch (e) { return false; }
+    }
+    if (navigator.deviceMemory && navigator.deviceMemory < 4) return false;   // small phones: use the server
+    return true;
+  }
+
+  function runsInBrowser(id) {
+    if (BROWSER_LANGUAGES.includes(id)) return true;
+    return SERVER_LANGUAGES.includes(id) && nativeCapable(id);
+  }
+
+  async function runNative(id, sourceCode, stdin, timeoutMs) {
+    const native = await loadNative().catch(() => {
+      brokenNative[id] = true;
+      throw Object.assign(new Error('Could not load the in-browser compiler.'), { fallbackToServer: true });
+    });
+    try {
+      return await native.run(id, sourceCode, stdin, timeoutMs);
+    } catch (e) {
+      // The engine itself failed (not just "this program needs the real compiler"): stop trying it.
+      if (e && e.fallbackToServer && !e.compileError) brokenNative[id] = true;
+      throw e;
+    }
+  }
+
+  // ────────────────────────────────────────────
+  // Server jobs (C/C++/Java Run on the server, and every Submit): the server answers
+  // 202 {job_id}; we long-poll GET /api/coding/jobs/{id}?wait=20.
+  //   * unknown job (404: the server restarted) -> re-send the SAME request
+  //   * short network drops are retried quietly
+  // Returns { status: 'done', result } or { status: 'failed', error }.
+  // ────────────────────────────────────────────
+  async function waitForJob(first, resend, onWaiting) {
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    let jobId = first.job_id;
+    let resends = 0, netFailures = 0;
+    const startedAt = Date.now();
+    if (onWaiting) onWaiting(first.queue_position);
+    while (true) {
+      if (Date.now() - startedAt > 6 * 60 * 1000) throw new Error('This is taking too long. Please try again in a minute.');
+      let res;
+      try {
+        res = await fetch(`${BACKEND_URL}/api/coding/jobs/${encodeURIComponent(jobId)}?wait=20`, {
+          headers: { 'Authorization': `Bearer ${authToken}` }
+        });
+      } catch (netErr) {
+        if (++netFailures > 8) throw new Error('Connection problem. Please check your internet and try again.');
+        await sleep(Math.min(5000, 1000 * netFailures));
+        continue;
+      }
+      netFailures = 0;
+      if (res.status === 404) {
+        if (++resends > 3) throw new Error('The server was restarted. Please try again.');
+        const again = await resend();
+        if (!again.job_id) return { status: 'done', result: again };
+        jobId = again.job_id;
+        continue;
+      }
+      if (res.status === 401) { window.location.href = '/auth'; throw new Error('Please log in again.'); }
+      if (!res.ok) {
+        if (++netFailures > 8) throw new Error(`Request failed (${res.status})`);
+        await sleep(2000);
+        continue;
+      }
+      const body = await res.json();
+      if (body.status === 'done' || body.status === 'failed') return body;
+      if (onWaiting) onWaiting(body.queue_position);
+    }
+  }
+
+  // ────────────────────────────────────────────
   // Public API
   // ────────────────────────────────────────────
   async function run(languageId, sourceCode, stdin, timeoutMs) {
@@ -195,14 +292,27 @@ _hv_stderr = io.StringIO()
     if (languageId === 'javascript') {
       return runJavaScript(sourceCode, stdin, ms);
     }
-    throw new Error(`${languageId} runs on the server, not in the browser.`);
+    if (SERVER_LANGUAGES.includes(languageId)) {
+      if (!nativeCapable(languageId)) throw Object.assign(new Error(`${languageId} cannot run in this browser.`), { fallbackToServer: true });
+      return runNative(languageId, sourceCode, stdin, timeoutMs);   // timeoutMs: engine defaults (3 s C/C++, 6 s Java)
+    }
+    throw new Error(`Unknown language: ${languageId}`);
   }
 
   window.HVCodeRunner = {
     AVAILABLE_LANGUAGES,
     isAvailable: (id) => AVAILABLE_LANGUAGES.includes(id),
-    isServerSide: (id) => SERVER_LANGUAGES.includes(id),
-    preload: (id) => (id === 'python' ? getPyodide() : Promise.resolve()),
+    submitsOnServer: (id) => SERVER_LANGUAGES.includes(id),
+    isServerSide: (id) => SERVER_LANGUAGES.includes(id),   // old name, same meaning
+    runsInBrowser,
+    preload: (id) => {
+      if (id === 'python') return getPyodide();
+      if (SERVER_LANGUAGES.includes(id) && nativeCapable(id)) {
+        return loadNative().then((n) => n.prepare(id)).catch(() => { /* Run will fall back to the server */ });
+      }
+      return Promise.resolve();
+    },
     run,
+    waitForJob,
   };
 })();

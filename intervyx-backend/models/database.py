@@ -38,11 +38,26 @@ def to_utc_iso(dt):
 # accept that arg at all, so only pass it when actually on SQLite.
 connect_args = {"check_same_thread": False} if config.DATABASE_URL.startswith("sqlite") else {}
 
-engine = create_engine(
-    config.DATABASE_URL,
-    connect_args=connect_args,
-    pool_pre_ping=True,   # avoids stale-connection errors after Neon auto-suspends
-)
+if config.DATABASE_URL.startswith("sqlite"):
+    # Local development: keep SQLite exactly as it was.
+    engine = create_engine(
+        config.DATABASE_URL,
+        connect_args=connect_args,
+        pool_pre_ping=True,
+    )
+else:
+    # Postgres (Neon). A bounded pool so a burst of students can never open
+    # more connections than the free Neon plan allows; stale connections are
+    # checked before use (Neon auto-suspends) and recycled every 5 minutes.
+    # Use Neon's POOLED connection string (host contains "-pooler") in DATABASE_URL.
+    engine = create_engine(
+        config.DATABASE_URL,
+        connect_args=connect_args,
+        pool_size=10,
+        max_overflow=10,
+        pool_pre_ping=True,
+        pool_recycle=300,
+    )
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
@@ -353,6 +368,10 @@ class Interview(Base):
     # (the auto-migration ADDs the column but doesn't backfill old rows);
     # the /chat route treats a NULL/missing value as 0.
     chat_call_count        = Column(Integer, nullable=True, default=0)
+    # AI token usage reported by Groq / Gemini for this interview (read-only
+    # data for cost tracking; NULL on old rows or when a provider sent none).
+    ai_input_tokens        = Column(Integer, nullable=True, default=0)
+    ai_output_tokens       = Column(Integer, nullable=True, default=0)
 
     # Relationships
     user      = relationship("User", back_populates="interviews")
@@ -614,6 +633,11 @@ class CodingSubmission(Base):
 
     compile_error = Column(Text, nullable=True)   # stderr from the compile step, if compilation failed
     time_taken_seconds = Column(Integer, nullable=True)
+
+    # One id per click of the Submit button (made by the browser). A re-sent
+    # request with the same id returns the saved result instead of creating a
+    # second row. NULL for old rows and for clients that don't send one.
+    client_request_id = Column(String, nullable=True, index=True)
 
     created_at    = Column(DateTime, default=datetime.utcnow)
 

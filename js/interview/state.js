@@ -41,14 +41,30 @@ const SILENCE_TIMEOUT_MS = 30000; // 30 seconds
 let pendingSaves = []; // in-flight Q&A saves — awaited before the report so nothing is lost
 let answerInFlight = false; // guards against double-advancing (manual submit racing the timeout)
 
-// Interview pacing — there's no fixed question count. Arjun decides when to
-// wrap up based on elapsed time + how well he feels he's covered the
-// candidate (see buildPacingNote()), the way a real interviewer would,
-// instead of always asking exactly N questions. These bounds just keep
-// that dynamic decision inside a sane, real-interview-length window.
-const INTERVIEW_MIN_NATURAL_END_MINUTES = 28; // never let Arjun end early even if he feels "done"
+// Interview pacing — Arjun still decides when he has covered the candidate
+// well (see buildPacingNote()), the way a real interviewer would, but the
+// interview now has a HARD CAP of INTERVIEW_MAX_QUESTIONS questions. The
+// interview ends at the cap or by the time rules below, whichever comes
+// first. At about one question a minute that is roughly 25 to 35 minutes.
+// The server enforces the same limit in routes/interviews.py
+// (INTERVIEW_MAX_CHAT_CALLS, default 40 = 30 questions + the sign-off + the
+// feedback report + a few retries), so it never cuts an interview off in the
+// middle: the browser always ends it first, through the normal feedback flow.
+const INTERVIEW_MAX_QUESTIONS = 30;            // the 30th question is the final one; a 31st is never requested
+const INTERVIEW_MIN_NATURAL_END_MINUTES = 20;  // Arjun may wrap up on his own after this, if he has covered the candidate well
 const INTERVIEW_WARNING_MINUTES = 40;          // "we're coming up on time" nudge to the candidate
 const INTERVIEW_HARD_CUTOFF_MINUTES = 48;      // absolute safety net if he hasn't wrapped up naturally
+
+// True when the question about to be requested is the last one allowed.
+function isFinalQuestionNext() {
+  return questionCount + 1 >= INTERVIEW_MAX_QUESTIONS;
+}
+
+// True once the candidate has answered the last allowed question: no more
+// questions are requested, the interview goes to the sign-off + feedback.
+function isQuestionCapReached() {
+  return questionCount >= INTERVIEW_MAX_QUESTIONS;
+}
 
 // Recognition health — some browsers (esp. Chrome) silently stop delivering
 // results in long continuous sessions WITHOUT ever firing onend or onerror,
@@ -81,7 +97,7 @@ const LOW_VOLUME_NUDGE_AFTER_MS = 4000;  // sustained faint speech before we say
 // We cap retries within a short window, tell the candidate plainly, and
 // let them keep going by typing — then give voice input a fresh chance
 // again on the NEXT question (a wifi blip on question 2 shouldn't kill
-// voice for the rest of a 30-45 minute interview).
+// voice for the rest of a 25-35 minute interview).
 let voiceInputDisabled = false;
 let recentRecognitionErrors = []; // timestamps of network/audio-capture errors this turn
 const RECOGNITION_ERROR_WINDOW_MS = 20000; // look at errors within this window

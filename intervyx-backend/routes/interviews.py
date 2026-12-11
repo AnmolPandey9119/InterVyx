@@ -580,6 +580,37 @@ def _in_cooldown(provider: str) -> bool:
     return time.time() < _provider_cooldown_until.get(provider, 0.0)
 
 
+# ============================================================
+# AI TOKEN USAGE (read-only cost tracking)
+# Groq answers in the OpenAI shape (usage.prompt_tokens / completion_tokens),
+# Gemini in usageMetadata (promptTokenCount / candidatesTokenCount, plus
+# thoughtsTokenCount for "thinking", which is billed as output). A provider
+# that sends nothing is fine: the numbers just stay at what they were.
+# ============================================================
+def _as_int(value) -> int:
+    try:
+        return max(0, int(value))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _usage_from_groq(result: dict):
+    usage = result.get("usage") if isinstance(result, dict) else None
+    if not isinstance(usage, dict):
+        return None
+    return {"input": _as_int(usage.get("prompt_tokens")), "output": _as_int(usage.get("completion_tokens"))}
+
+
+def _usage_from_gemini(data: dict):
+    meta = data.get("usageMetadata") if isinstance(data, dict) else None
+    if not isinstance(meta, dict):
+        return None
+    return {
+        "input": _as_int(meta.get("promptTokenCount")),
+        "output": _as_int(meta.get("candidatesTokenCount")) + _as_int(meta.get("thoughtsTokenCount")),
+    }
+
+
 async def _call_groq(messages: list, temperature: float, max_tokens: int, task: str = "interview") -> dict:
     """Raises RuntimeError on any failover-worthy failure."""
     groq_key = os.environ.get("GROQ_API_KEY")
@@ -626,6 +657,7 @@ async def _call_groq(messages: list, temperature: float, max_tokens: int, task: 
         # Usually the token budget was eaten by reasoning — try the other provider.
         raise RuntimeError("groq_failover:empty_content")
     result["_provider"] = "groq"
+    result["_usage"] = _usage_from_groq(result)
     return result
 
 
@@ -704,6 +736,7 @@ async def _call_gemini(messages: list, temperature: float, max_tokens: int, task
     return {
         "choices": [{"message": {"role": "assistant", "content": text}}],
         "_provider": "gemini",
+        "_usage": _usage_from_gemini(data),
     }
 
 
@@ -712,7 +745,21 @@ async def _call_gemini(messages: list, temperature: float, max_tokens: int, task
 # Every call must belong to a real, in-progress interview of the caller,
 # and is capped so one interview can't run up an unbounded API bill.
 # ============================================================
-MAX_CHAT_CALLS_PER_INTERVIEW = 80
+def _env_int(name: str, default: int) -> int:
+    try:
+        value = int(os.environ.get(name, default))
+        return value if value > 0 else default
+    except (TypeError, ValueError):
+        return default
+
+
+# The REAL guard on AI cost per interview (the browser cannot bypass it).
+# Default 40 = 30 questions (js/interview/state.js INTERVIEW_MAX_QUESTIONS)
+# + the sign-off + the feedback report + a few retries. The browser always
+# ends the interview at 30 questions first, so this limit never cuts a normal
+# interview off in the middle -- it only stops tampering and runaway loops.
+# Raise it on Render with the INTERVIEW_MAX_CHAT_CALLS environment variable.
+INTERVIEW_MAX_CHAT_CALLS = _env_int("INTERVIEW_MAX_CHAT_CALLS", 40)
 SERVER_MAX_TOKENS = 1200
 MAX_MESSAGES_IN_PAYLOAD = 100
 MAX_CONTEXT_MESSAGES_INTERVIEW = 60   # non-system turns sent to the model for a live question
@@ -791,7 +838,7 @@ async def chat_with_groq(
     _last_call_at[interview_id] = now_ts
 
     current_call_count = interview.chat_call_count or 0
-    if current_call_count >= MAX_CHAT_CALLS_PER_INTERVIEW:
+    if current_call_count >= INTERVIEW_MAX_CHAT_CALLS:
         logger.warning(f"/api/chat call-count limit hit: interview {interview_id}, user {current_user.id}")
         raise HTTPException(status_code=429, detail="This interview has reached its message limit")
 
@@ -833,7 +880,19 @@ async def chat_with_groq(
     for name, fn in order:
         try:
             result = await fn(messages, temperature, max_tokens, task)
-            logger.info(f"/api/chat task='{task}' served by {name}")
+            usage = result.pop("_usage", None)   # internal: never sent to the browser
+            logger.info(
+                f"/api/chat task='{task}' served by {name} interview={interview_id} "
+                f"tokens_in={usage['input'] if usage else 'n/a'} tokens_out={usage['output'] if usage else 'n/a'}"
+            )
+            if usage:
+                try:
+                    interview.ai_input_tokens = (interview.ai_input_tokens or 0) + usage["input"]
+                    interview.ai_output_tokens = (interview.ai_output_tokens or 0) + usage["output"]
+                    db.commit()
+                except Exception:   # tracking must never break an interview
+                    db.rollback()
+                    logger.exception("could not save AI token usage")
             return result
         except RuntimeError as e:
             last_error = e

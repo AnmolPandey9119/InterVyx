@@ -1,231 +1,204 @@
 # ============================================================
-# Server-side code executor (C, C++, Java)
+# Code executor for C, C++ and Java  (public API used by routes/coding.py)
 # File: models/executor.py
 #
 # Python and JavaScript run in the candidate's browser (js/code-runner.js).
-# C, C++ and Java have no practical in-browser runtime, so they are
-# compiled and run HERE, on the backend, with the compilers installed in
-# the Docker image (see /Dockerfile.backend). No paid API, no daily quota.
+# C, C++ and Java are compiled and run on the SERVER side, by one of two
+# interchangeable backends behind the same run_cases() call:
 #
-# Because the server runs the code itself, these languages are graded
-# without trusting the browser at all (stronger than the client-side
-# trust model used for Python/JS).
+#   local   compile + run inside this process (models/sandbox.py).
+#           Zero setup, but it shares the web server's CPU and RAM, so it
+#           only handles a couple of candidates at a time.
 #
-# Sandboxing (defence in depth -- see the README note on limits):
-#   * per-run temp directory, deleted afterwards
-#   * scrubbed environment (no SECRET_KEY / DATABASE_URL / API keys)
-#   * drops to the unprivileged `nobody` user when the server runs as root
-#   * rlimits: CPU time, address space (C/C++), file size, processes
-#   * wall-clock timeout, whole process group killed
-#   * stdout/stderr captured to size-capped files
-#   * at most MAX_CONCURRENT executions at once (free instances are small)
+#   remote  POST the job to one or more standalone compiler services
+#           (compiler-service/ in this repo). Run it on its own host,
+#           add more hosts to scale, keep the web backend small.
 #
-# This is NOT a perfect jail (no network namespace / seccomp). For a
-# public, high-traffic deployment put this behind nsjail/isolate, or
-# move it to a separate service with no secrets. See README section.
+# Choosing (environment variables):
+#   CODE_EXEC_BACKEND         auto (default) | local | remote
+#                             auto = remote when CODE_EXEC_URLS is set, else local
+#   CODE_EXEC_URLS            comma-separated runner base URLs, e.g.
+#                             https://runner-1.example.com,https://runner-2.example.com
+#   CODE_EXEC_KEY             shared secret; must equal the runner's RUNNER_API_KEY
+#   CODE_EXEC_FALLBACK_LOCAL  true -> if every runner is down/busy, run locally
+#   CODE_EXEC_MAX_CONCURRENT, CODE_EXEC_MAX_QUEUE, ...  see models/sandbox.py
+#
+# Switching from local to remote needs NO code change and no frontend change.
 # ============================================================
 
+import itertools
+import logging
 import os
-import re
-import resource
-import shutil
-import signal
-import subprocess
-import tempfile
 import threading
-from typing import Dict, List, Optional
+import time
+from typing import List, Optional
 
-MAX_CONCURRENT = int(os.getenv("CODE_EXEC_MAX_CONCURRENT", "2"))
-QUEUE_WAIT_SECONDS = 25
-COMPILE_TIMEOUT = 25            # seconds
-RUN_TIMEOUT = {"c": 3, "cpp": 3, "java": 6}   # per test case; JVM start-up is slow
-MAX_OUTPUT_BYTES = 64 * 1024
-MEMORY_LIMIT_BYTES = 512 * 1024 * 1024        # C/C++ address-space cap
-JAVA_HEAP = "-Xmx256m"
-NOBODY_UID = 65534
-NOBODY_GID = 65534
+from models import sandbox
+from models.sandbox import ExecutorBusy, ExecutorUnavailable, SERVER_LANGUAGES  # noqa: F401  (re-exported)
 
-SERVER_LANGUAGES = {"c", "cpp", "java"}
-
-_slots = threading.BoundedSemaphore(MAX_CONCURRENT)
+logger = logging.getLogger("executor")
 
 
-class ExecutorBusy(Exception):
-    """All execution slots are taken and none freed up in time."""
+def _truthy(value: Optional[str]) -> bool:
+    return (value or "").strip().lower() in ("1", "true", "yes", "on")
 
 
-def _preexec(max_cpu: int, limit_memory: bool, limit_procs: bool):
-    def apply():
-        os.setsid()
-        resource.setrlimit(resource.RLIMIT_CPU, (max_cpu, max_cpu + 1))
-        resource.setrlimit(resource.RLIMIT_FSIZE, (MAX_OUTPUT_BYTES * 4, MAX_OUTPUT_BYTES * 4))
-        resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-        resource.setrlimit(resource.RLIMIT_NOFILE, (64, 64))
-        if limit_memory:
-            resource.setrlimit(resource.RLIMIT_AS, (MEMORY_LIMIT_BYTES, MEMORY_LIMIT_BYTES))
-        if os.geteuid() == 0:
-            # Only safe to cap NPROC once we're a *different* user, since the
-            # limit counts every process owned by that uid.
-            if limit_procs:
-                resource.setrlimit(resource.RLIMIT_NPROC, (128, 128))
-            os.setgroups([])
-            os.setgid(NOBODY_GID)
-            os.setuid(NOBODY_UID)
-    return apply
+# ------------------------------------------------------------
+# Local backend
+# ------------------------------------------------------------
+class LocalBackend:
+    name = "local"
+
+    def run_cases(self, language: str, source: str, stdins: List[str]) -> dict:
+        return sandbox.run_cases(language, source, stdins)
+
+    def status(self) -> dict:
+        return {"mode": "local", **sandbox.status()}
+
+    def parallelism(self) -> int:
+        return sandbox.MAX_CONCURRENT
 
 
-def _clean_env(workdir: str) -> Dict[str, str]:
-    return {
-        "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
-        "HOME": workdir,
-        "TMPDIR": workdir,
-        "LANG": "C.UTF-8",
-    }
+# ------------------------------------------------------------
+# Remote backend (one or more compiler services)
+# ------------------------------------------------------------
+class _Node:
+    def __init__(self, url: str):
+        self.url = url
+        self.down_until = 0.0
 
 
-def _kill_group(proc: subprocess.Popen):
-    try:
-        os.killpg(proc.pid, signal.SIGKILL)
-    except (ProcessLookupError, PermissionError):
-        try:
-            proc.kill()
-        except Exception:
-            pass
+class RemoteBackend:
+    name = "remote"
+    CONNECT_TIMEOUT = 5.0
+    MAX_ATTEMPTS = 3            # nodes tried per request
 
+    def __init__(self, urls: List[str], api_key: str, fallback_local: bool = False):
+        import httpx   # already a backend dependency
 
-def _read_capped(path: str) -> str:
-    try:
-        with open(path, "rb") as f:
-            return f.read(MAX_OUTPUT_BYTES).decode("utf-8", errors="replace")
-    except OSError:
-        return ""
+        if not urls:
+            raise ValueError("RemoteBackend needs at least one URL")
+        self._httpx = httpx
+        self._client = httpx.Client()
+        self._nodes = [_Node(u.strip().rstrip("/")) for u in urls if u.strip()]
+        self._key = api_key
+        self._fallback_local = fallback_local
+        self._rr = itertools.count()
+        self._lock = threading.Lock()
 
+    def _order(self) -> List[_Node]:
+        n = len(self._nodes)
+        with self._lock:
+            start = next(self._rr) % n
+        ordered = [self._nodes[(start + i) % n] for i in range(n)]
+        now = time.monotonic()
+        healthy = [x for x in ordered if x.down_until <= now]
+        return (healthy or ordered)[: self.MAX_ATTEMPTS]
 
-def _java_class_name(source: str) -> str:
-    m = re.search(r"public\s+(?:final\s+|abstract\s+)*class\s+([A-Za-z_]\w*)", source)
-    if m:
-        return m.group(1)
-    m = re.search(r"\bclass\s+([A-Za-z_]\w*)", source)
-    return m.group(1) if m else "Main"
+    def _timeout(self, language: str, n_cases: int):
+        per_case = sandbox.RUN_TIMEOUT.get(language, 6) + 1
+        read = sandbox.QUEUE_WAIT_SECONDS + sandbox.COMPILE_TIMEOUT + n_cases * per_case + 10
+        return self._httpx.Timeout(connect=self.CONNECT_TIMEOUT, read=read, write=15.0, pool=5.0)
 
+    def run_cases(self, language: str, source: str, stdins: List[str]) -> dict:
+        if language not in SERVER_LANGUAGES:
+            raise ValueError(f"{language} is not a server-side language")
 
-def _compile(language: str, source: str, workdir: str):
-    """Returns (command_to_run | None, compile_error | None)."""
-    if language == "c":
-        src = os.path.join(workdir, "main.c")
-        cmd = ["gcc", "-O2", "-std=gnu17", "-w", "-o", "prog", "main.c", "-lm"]
-        run_cmd = [os.path.join(workdir, "prog")]
-    elif language == "cpp":
-        src = os.path.join(workdir, "main.cpp")
-        cmd = ["g++", "-O2", "-std=gnu++17", "-w", "-o", "prog", "main.cpp"]
-        run_cmd = [os.path.join(workdir, "prog")]
-    else:  # java
-        cls = _java_class_name(source)
-        src = os.path.join(workdir, f"{cls}.java")
-        cmd = ["javac", "-J-Xmx256m", "-J-XX:+UseSerialGC", "-nowarn", f"{cls}.java"]
-        run_cmd = ["java", JAVA_HEAP, "-Xss64m", "-XX:+UseSerialGC",
-                   "-XX:TieredStopAtLevel=1", "-Xshare:auto", "-cp", workdir, cls]
+        payload = {"language": language, "source_code": source, "stdins": list(stdins)}
+        headers = {"X-Runner-Key": self._key}
+        timeout = self._timeout(language, len(stdins))
+        busy_retry: Optional[int] = None
+        last_error = "no runner reachable"
 
-    with open(src, "w", encoding="utf-8") as f:
-        f.write(source)
-    # nobody must be able to read the sources and write build outputs
-    os.chmod(workdir, 0o777)
-    os.chmod(src, 0o644)
-
-    try:
-        p = subprocess.run(
-            cmd, cwd=workdir, env=_clean_env(workdir),
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            timeout=COMPILE_TIMEOUT,
-            preexec_fn=_preexec(COMPILE_TIMEOUT, limit_memory=False, limit_procs=False),
-        )
-    except subprocess.TimeoutExpired:
-        return None, "Compilation timed out."
-    if p.returncode != 0:
-        msg = p.stdout.decode("utf-8", errors="replace")
-        # Don't leak server paths to the candidate
-        msg = msg.replace(workdir + "/", "")
-        return None, msg[:2000] or "Compilation failed."
-    return run_cmd, None
-
-
-def _run_one(language: str, run_cmd: List[str], stdin: str, workdir: str, idx: int) -> dict:
-    timeout = RUN_TIMEOUT[language]
-    in_path = os.path.join(workdir, f"in{idx}.txt")
-    out_path = os.path.join(workdir, f"out{idx}.txt")
-    err_path = os.path.join(workdir, f"err{idx}.txt")
-    with open(in_path, "w", encoding="utf-8") as f:
-        f.write(stdin or "")
-    os.chmod(in_path, 0o644)
-    # Output files must be writable by the (possibly unprivileged) child.
-    for p in (out_path, err_path):
-        open(p, "w").close()
-        os.chmod(p, 0o666)
-
-    with open(in_path, "rb") as fin, open(out_path, "wb") as fout, open(err_path, "wb") as ferr:
-        proc = subprocess.Popen(
-            run_cmd, cwd=workdir, env=_clean_env(workdir),
-            stdin=fin, stdout=fout, stderr=ferr,
-            preexec_fn=_preexec(timeout + 2, limit_memory=(language != "java"), limit_procs=True),
-        )
-        try:
-            proc.wait(timeout=timeout)
-            timed_out = False
-        except subprocess.TimeoutExpired:
-            timed_out = True
-        finally:
-            _kill_group(proc)   # also reaps any children the program spawned
+        for node in self._order():
             try:
-                proc.wait(timeout=2)
-            except Exception:
-                pass
+                resp = self._client.post(f"{node.url}/v1/execute", json=payload, headers=headers, timeout=timeout)
+            except self._httpx.HTTPError as exc:       # connect error, timeout, reset...
+                node.down_until = time.monotonic() + 15
+                last_error = f"{type(exc).__name__}"
+                logger.warning("runner %s unreachable: %s", node.url, exc)
+                continue
 
-    output = _read_capped(out_path)
-    stderr = _read_capped(err_path)
-    error: Optional[str] = None
-    if not timed_out and proc.returncode != 0:
-        rc = proc.returncode
-        if rc < 0:
-            try:
-                reason = signal.Signals(-rc).name
-            except ValueError:
-                reason = f"signal {-rc}"
-            hint = {
-                "SIGSEGV": " (segmentation fault)",
-                "SIGABRT": " (abort / uncaught exception / out of memory)",
-                "SIGFPE": " (arithmetic error, e.g. division by zero)",
-                "SIGXCPU": " (CPU time limit exceeded)",
-                "SIGXFSZ": " (output too large)",
-            }.get(reason, "")
-            error = f"Runtime error: terminated by {reason}{hint}."
-        else:
-            error = f"Runtime error: exited with code {rc}."
-        if stderr.strip():
-            error += "\n" + stderr.strip().replace(workdir + "/", "")
-        error = error[:2000]
-    return {"output": output, "error": error, "timed_out": timed_out}
+            code = resp.status_code
+            if code == 200:
+                data = resp.json()
+                if not isinstance(data, dict) or "results" not in data or "compile_error" not in data:
+                    node.down_until = time.monotonic() + 15
+                    last_error = "malformed response"
+                    continue
+                return {"compile_error": data["compile_error"], "results": data["results"]}
+            if code == 503:                                  # busy, not broken
+                try:
+                    busy_retry = int(resp.headers.get("Retry-After", "3"))
+                except ValueError:
+                    busy_retry = 3
+                continue
+            if code in (401, 403):
+                node.down_until = time.monotonic() + 60
+                last_error = "runner rejected CODE_EXEC_KEY"
+                logger.error("runner %s rejected our key -- check CODE_EXEC_KEY / RUNNER_API_KEY", node.url)
+                continue
+            if code >= 500:
+                node.down_until = time.monotonic() + 10
+                last_error = f"runner error {code}"
+                continue
+            # other 4xx means *we* sent a bad request -- retrying elsewhere won't help
+            raise ExecutorUnavailable(f"Compiler service rejected the request ({code}).")
+
+        if self._fallback_local:
+            logger.warning("all runners failed (%s); falling back to local execution", last_error)
+            return sandbox.run_cases(language, source, stdins)
+        if busy_retry is not None:
+            raise ExecutorBusy("The code runner is busy right now.", busy_retry)
+        raise ExecutorUnavailable(f"The code runner is unavailable ({last_error}).")
+
+    def parallelism(self) -> int:
+        return max(1, 2 * len(self._nodes))     # a runner defaults to 2 compile slots
+
+    def status(self) -> dict:
+        now = time.monotonic()
+        return {
+            "mode": "remote",
+            "nodes": len(self._nodes),
+            "nodes_healthy": sum(1 for n in self._nodes if n.down_until <= now),
+        }
+
+
+# ------------------------------------------------------------
+# Backend selection
+# ------------------------------------------------------------
+def _build_backend():
+    mode = os.getenv("CODE_EXEC_BACKEND", "auto").strip().lower()
+    urls = [u for u in os.getenv("CODE_EXEC_URLS", "").split(",") if u.strip()]
+    if mode == "local" or (mode == "auto" and not urls):
+        return LocalBackend()
+    if not urls:
+        raise RuntimeError("CODE_EXEC_BACKEND=remote requires CODE_EXEC_URLS")
+    key = os.getenv("CODE_EXEC_KEY", "")
+    if not key:
+        raise RuntimeError("CODE_EXEC_URLS is set but CODE_EXEC_KEY is empty")
+    return RemoteBackend(urls, key, _truthy(os.getenv("CODE_EXEC_FALLBACK_LOCAL")))
+
+
+_backend = _build_backend()
+logger.info("Code executor backend: %s", _backend.name)
 
 
 def run_cases(language: str, source: str, stdins: List[str]) -> dict:
     """Compile `source` once, run it against each stdin string.
 
-    Returns {"compile_error": str|None, "results": [{output, error, timed_out}, ...]}
-    (results are in the same order as `stdins`).
-    Raises ExecutorBusy if no slot frees up, FileNotFoundError if the
-    compiler isn't installed on this host.
+    Returns {"compile_error": str|None,
+             "results": [{output, error, timed_out, time_ms}, ...]}
+    Raises ExecutorBusy / ExecutorUnavailable / FileNotFoundError.
     """
-    if language not in SERVER_LANGUAGES:
-        raise ValueError(f"{language} is not a server-side language")
+    return _backend.run_cases(language, source, stdins)
 
-    if not _slots.acquire(timeout=QUEUE_WAIT_SECONDS):
-        raise ExecutorBusy()
-    workdir = tempfile.mkdtemp(prefix="hvrun_")
-    try:
-        run_cmd, compile_error = _compile(language, source, workdir)
-        if compile_error:
-            return {"compile_error": compile_error, "results": []}
-        results = [_run_one(language, run_cmd, s, workdir, i) for i, s in enumerate(stdins)]
-        return {"compile_error": None, "results": results}
-    finally:
-        shutil.rmtree(workdir, ignore_errors=True)
-        _slots.release()
+
+def status() -> dict:
+    """Cheap, network-free snapshot for /api/health."""
+    return _backend.status()
+
+
+def parallelism() -> int:
+    """How many programs can be compiled/run at once (= compile slots)."""
+    return _backend.parallelism()
