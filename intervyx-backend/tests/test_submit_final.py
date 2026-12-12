@@ -99,9 +99,12 @@ def test_double_click_creates_one_row_and_same_job(client, qid):
     r1 = submit(client, qid, 109, att, rid="dbl-click")
     r2 = submit(client, qid, 109, att, rid="dbl-click")            # second click, same request id
     assert r1.status_code == 202 and r2.status_code in (200, 202)
-    if r2.status_code == 202:
-        assert r1.json()["job_id"] == r2.json()["job_id"]
     res = finish_job(client, r1, user=109)["result"]
+    if r2.status_code == 202:
+        # Usually the very same job. If the first job finished in the instant between the two
+        # clicks, the second click gets its own job, which must return the SAME saved answer.
+        again = finish_job(client, r2, user=109)["result"]
+        assert again["submission_id"] == res["submission_id"]
     r3 = submit(client, qid, 109, att, rid="dbl-click")            # re-sent after it finished
     assert r3.status_code == 200
     assert r3.json()["submission_id"] == res["submission_id"]

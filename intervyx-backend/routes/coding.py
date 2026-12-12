@@ -546,6 +546,11 @@ def submit_code(
     # Submit is final. Checked BEFORE running any code: removing the
     # Previous button does not stop someone calling this API directly.
     if _already_submitted(db, current_user.id, payload.attempt_id, question_id):
+        # A double click: the FIRST click may have been saved a moment ago, after the
+        # replay check above. The same request id must get the saved answer, not a 409.
+        replay = _find_replay(db, current_user.id, question_id, payload.client_request_id)
+        if replay:
+            return _submission_payload(replay)
         raise HTTPException(status_code=409, detail=ALREADY_SUBMITTED_MSG)
 
     if payload.language not in executor.SERVER_LANGUAGES:

@@ -9,10 +9,11 @@
    test cases' expected_output is never sent to the browser — only
    their input is — same trust model as aptitude/questionbank.js, just
    with the execution step moved client-side.
-   C, C++, and Java run on the SERVER through a job queue: Run/Submit
-   answer 202 {job_id} straight away and this page long-polls
-   GET /api/coding/jobs/{id}?wait=20 while showing "Running…" (nobody gets
-   a "busy" error, they wait their turn).
+   C, C++ and Java: Run happens in the browser when possible (js/native-runner.js),
+   otherwise on the server; Submit is always graded on the server through a job
+   queue (202 {job_id}, then this page long-polls GET /api/coding/jobs/{id}?wait=20
+   while showing "Running…"; nobody gets a "busy" error, they wait their turn).
+   The student is never told which of the two was used.
    Submit is FINAL: one Submit per problem; the server refuses a second
    Submit for the same problem (HTTP 409).
    ════════════════════════════════════════════════ */
@@ -570,7 +571,7 @@
        }
        netFailures = 0;
        if (res.status === 404) {
-         if (++resends > 3) throw new Error('The server was restarted. Please try again.');
+         if (++resends > 3) throw new Error('Something went wrong. Please try again.');
          const again = await resend();
          if (!again.job_id) return { status: 'done', result: again };   // it had already been saved
          jobId = again.job_id;
@@ -592,7 +593,7 @@
      if (position && position > 0) {
        return `Waiting in line — ${position} ahead of you. ${what} will start automatically, no need to click again.`;
      }
-     return `${what}… (compiling on the server — can take a few seconds)`;
+     return `${what}… (this can take a few seconds)`;
    }
    
    function setRunSubmitDisabled(disabled) {
@@ -607,9 +608,7 @@
    // memory, a program that needs the real compiler) the Run quietly goes to the server
    // (job queue). SUBMIT is different: C / C++ / Java are always graded on the server.
    // ────────────────────────────────────────────
-   let crForceServerRun = false;   // set by the "Run on server" button
-
-   // First-use messages from the in-browser compilers ("Downloading the compiler… 40%").
+   // First-use messages from the in-browser compilers ("Preparing the compiler… 40%").
    window.addEventListener('hv-toolchain-progress', (ev) => {
      const hint = document.getElementById('crBrowserHint');
      if (hint && ev.detail && ev.detail.message) hint.textContent = ev.detail.message;
@@ -617,18 +616,6 @@
 
    function hintHtml(text, id) {
      return `<div class="cr-hint" ${id ? `id="${id}"` : ''} style="padding:1rem 0;">${escapeHtml(text)}</div>`;
-   }
-
-   // After a Run that happened in the browser: the note + a button to double-check on the real compiler.
-   function serverRunFooter(language) {
-     if (!window.HVCodeRunner.submitsOnServer(language)) return '';
-     return `<div class="cr-hint" style="margin-top:0.75rem;text-align:left;">Ran in your browser. Submit is graded on the server with the real compiler, which can behave slightly differently (for example <code>long</code> is 32-bit in the browser).
-       <button class="secondary-btn" id="crRunServerBtn" style="margin-left:0.5rem;">Run on server</button></div>`;
-   }
-
-   function wireServerRunButton() {
-     const b = document.getElementById('crRunServerBtn');
-     if (b) b.onclick = () => { crForceServerRun = true; document.getElementById('crRunBtn').click(); };
    }
 
    document.getElementById('crRunBtn').addEventListener('click', async () => {
@@ -644,12 +631,10 @@
 
      const q = crQuestions[crCurrentIndex];
      const language = crSelectedLanguage;
-     const forcedServer = crForceServerRun;
-     crForceServerRun = false;
-     let serverSide = forcedServer || !window.HVCodeRunner.runsInBrowser(language);
-     let ranOnServerBecause = forcedServer ? 'You asked for the server.' : '';
+     // Where a Run happens is invisible to the student: the browser when it can, otherwise the server.
+     let serverSide = !window.HVCodeRunner.runsInBrowser(language);
      const wrap = document.getElementById('crResultsWrap');
-     wrap.innerHTML = hintHtml(serverSide ? 'Running your code on the server… (compiling can take a few seconds)' : 'Running your code against sample cases…', 'crBrowserHint');
+     wrap.innerHTML = hintHtml('Running your code against sample cases…', 'crBrowserHint');
 
      try {
        const sourceCode = crEditor.getValue();
@@ -663,12 +648,10 @@
              // This browser (or this program) needs the real compiler: use the server instead.
              serverSide = true;
              clientResults = [];
-             ranOnServerBecause = 'Ran on the server with the full compiler.';
-             wrap.innerHTML = hintHtml('Running your code on the server… (compiling can take a few seconds)', 'crBrowserHint');
+             wrap.innerHTML = hintHtml('Running your code against sample cases…', 'crBrowserHint');
            } else if (e && e.compileError) {
              // A real compile error from the in-browser compiler: show it, nothing to send to the server.
-             wrap.innerHTML = `<div class="cr-result-banner fail">Compile error</div><div class="cr-compile-error">${escapeHtml(e.compileError)}</div>` + serverRunFooter(language);
-             wireServerRunButton();
+             wrap.innerHTML = `<div class="cr-result-banner fail">Compile error</div><div class="cr-compile-error">${escapeHtml(e.compileError)}</div>`;
              return;
            } else {
              throw e;
@@ -692,9 +675,7 @@
        }
        const banner = `<div class="cr-result-banner ${result.passed_count === result.total_count ? 'pass' : 'fail'}">${result.passed_count}/${result.total_count} sample case${result.total_count === 1 ? '' : 's'} passed</div>`;
        const compileHtml = result.compile_error ? `<div class="cr-compile-error">${escapeHtml(result.compile_error)}</div>` : '';
-       const viaNote = serverSide && ranOnServerBecause ? `<div class="cr-hint" style="text-align:left;">${escapeHtml(ranOnServerBecause)}</div>` : '';
-       wrap.innerHTML = banner + compileHtml + viaNote + renderCaseResults(result.results || []) + (serverSide ? '' : serverRunFooter(language));
-       wireServerRunButton();
+       wrap.innerHTML = banner + compileHtml + renderCaseResults(result.results || []);
      } catch (err) {
        console.error(err);
        wrap.innerHTML = '';

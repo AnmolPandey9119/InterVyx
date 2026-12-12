@@ -93,7 +93,7 @@
         const m = ev.data || {};
         if (m.type === 'ready') { clearTimeout(timer); resolve(); return; }
         if (m.type === 'progress') {
-          if (m.total) progress('c', `Downloading the C/C++ compiler (first time only)… ${Math.min(99, Math.round((m.done / m.total) * 100))}%`);
+          if (m.total) progress('c', `Preparing the compiler (first time only)… ${Math.min(99, Math.round((m.done / m.total) * 100))}%`);
           return;
         }
         if (m.type === 'internal-error' && !m.id) { clearTimeout(timer); reject(fallback('Could not load the in-browser compiler: ' + m.message)); return; }
@@ -105,7 +105,7 @@
         else job.reject(fallback('In-browser compiler error: ' + m.message));
       };
       worker.onerror = (ev) => { clearTimeout(timer); reject(fallback('The in-browser compiler could not start.')); };
-      progress('c', 'Preparing the C/C++ compiler (first time only)…');
+      progress('c', 'Preparing the compiler (first time only)…');
       worker.postMessage({ cmd: 'init', sources: sources(), version: VERSIONS.clang });
     });
     clang = { worker, ready };
@@ -131,7 +131,7 @@
     if (compileCache.has(key)) return compileCache.get(key);
     const promise = (async () => {
       await startClang();
-      progress(lang, 'Compiling in your browser…');
+      progress(lang, 'Compiling…');
       const id = nextId++;
       const result = new Promise((resolve, reject) => {
         pending.set(id, { resolve, reject });
@@ -219,9 +219,9 @@
         const base = `${root}/@live-codes/java-wasm@${VERSIONS.java}/dist/`;
         try {
           if (!window.JavaWasm) await loadScriptTag(base + 'java-wasm.iife.js');
-          progress('java', 'Preparing the Java compiler (first time only)…');
+          progress('java', 'Preparing the compiler (first time only)…');
           const rt = await Promise.race([
-            window.JavaWasm.createRuntime({ baseUrl: base, onProgress: (p) => { if (p && p.stage === 'init') progress('java', 'Preparing the Java compiler (first time only)…'); } }),
+            window.JavaWasm.createRuntime({ baseUrl: base, onProgress: (p) => { if (p && p.stage === 'init') progress('java', 'Preparing the compiler (first time only)…'); } }),
             new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), LOAD_TIMEOUT_MS)),
           ]);
           javaRuntime = rt;
@@ -252,7 +252,7 @@
 
   async function runJava(source, stdin, runLimitMs) {
     const rt = await startJava();
-    progress('java', 'Compiling in your browser…');
+    progress('java', 'Compiling…');
     let timedOut = false;
     let timer = null;
     const stuck = new Promise((resolve) => {

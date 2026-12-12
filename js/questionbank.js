@@ -428,7 +428,7 @@
          // C/C++/Java on the server: wait for the queue (never a "busy" error).
          const send = () => apiPost(path, body);
          const job = await window.HVCodeRunner.waitForJob(result, send, (pos) => {
-           wrap.innerHTML = `<div class="qb-coding-note">${pos > 0 ? `Waiting in line — ${pos} ahead of you. It will start automatically.` : 'Running on the server… (compiling can take a few seconds)'}</div>`;
+           wrap.innerHTML = `<div class="qb-coding-note">${pos > 0 ? `Waiting in line — ${pos} ahead of you. It will start automatically.` : 'Running… (this can take a few seconds)'}</div>`;
          });
          if (job.status !== 'done') {
            wrap.innerHTML = '';

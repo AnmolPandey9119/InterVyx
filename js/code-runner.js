@@ -259,7 +259,7 @@ _hv_stderr = io.StringIO()
       }
       netFailures = 0;
       if (res.status === 404) {
-        if (++resends > 3) throw new Error('The server was restarted. Please try again.');
+        if (++resends > 3) throw new Error('Something went wrong. Please try again.');
         const again = await resend();
         if (!again.job_id) return { status: 'done', result: again };
         jobId = again.job_id;
