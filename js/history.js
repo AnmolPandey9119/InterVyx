@@ -522,3 +522,9 @@ if (!authToken) window.location.href = '/auth';
     }
 
     loadHistory();
+
+// Links from the dashboard ("View all" on the aptitude / coding sections) open the matching tab.
+(function openTabFromUrl() {
+  const tab = new URLSearchParams(window.location.search).get('tab');
+  if (tab === 'aptitude' || tab === 'coding') switchReportsTab(tab);
+})();

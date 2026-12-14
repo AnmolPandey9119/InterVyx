@@ -1051,6 +1051,83 @@ function renderInterviews(interviews) {
     </div>`).join('');
 }
 
+// ────────────────────────────────────────────
+// Aptitude + coding results (from /api/dashboard "aptitude" / "coding")
+// ────────────────────────────────────────────
+function pctColor(pct) {
+  if (pct == null) return 'var(--hv-text-muted)';
+  if (pct >= 70) return '#4C7A5E';
+  if (pct >= 40) return '#eab308';
+  return '#f87171';
+}
+
+function prettyLabel(text, fallback) {
+  if (!text) return fallback;
+  const t = String(text).replace(/[_-]+/g, ' ').trim();
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
+
+function formatDuration(sec) {
+  if (sec == null) return '';
+  const m = Math.floor(sec / 60), s = sec % 60;
+  return m > 0 ? `${m}m ${s}s` : `${s}s`;
+}
+
+function miniStat(icon, value, label, cls) {
+  return `<div class="stat-card"><div class="stat-icon">${icon}</div><div class="stat-value ${cls}">${value}</div><div class="stat-label">${label}</div></div>`;
+}
+
+// kind: 'aptitude' | 'coding'
+function renderRoundSection(kind, block) {
+  const isApt = kind === 'aptitude';
+  const statsEl = document.getElementById(isApt ? 'aptitudeStats' : 'codingStats');
+  const listEl = document.getElementById(isApt ? 'aptitudeList' : 'codingList');
+  const sectionEl = document.getElementById(isApt ? 'aptitudeSection' : 'codingSection');
+  if (!statsEl || !listEl) return;
+  if (!block) { sectionEl.style.display = 'none'; return; }   // older backend: nothing to show
+
+  const pct = (v) => (v == null ? '—' : `${v}%`);
+  statsEl.innerHTML = isApt
+    ? miniStat('📝', block.completed, 'Tests Completed', 'stat-purple')
+      + miniStat('⭐', pct(block.average_score), 'Average Score', 'stat-yellow')
+      + miniStat('🏆', pct(block.best_score), 'Best Score', 'stat-pink')
+    : miniStat('📝', block.completed, 'Rounds Completed', 'stat-purple')
+      + miniStat('✅', block.problems_solved || 0, 'Problems Solved', 'stat-green')
+      + miniStat('⭐', pct(block.average_score), 'Average Score', 'stat-yellow')
+      + miniStat('🏆', pct(block.best_score), 'Best Score', 'stat-pink');
+
+  if (!block.recent || block.recent.length === 0) {
+    listEl.innerHTML = `
+      <div class="round-empty">
+        <div style="font-weight:700;margin-bottom:0.4rem">${isApt ? 'No aptitude tests yet' : 'No coding rounds yet'}</div>
+        <a class="section-link" href="${isApt ? '/aptitude' : '/coding'}">${isApt ? 'Take an aptitude test →' : 'Start a coding round →'}</a>
+      </div>`;
+    return;
+  }
+
+  const target = isApt ? '/history?tab=aptitude' : '/history?tab=coding';
+  listEl.innerHTML = block.recent.map(r => {
+    const terminated = r.status === 'cheating_terminated';
+    const detail = isApt
+      ? `${r.correct_count ?? 0}/${r.total_questions} correct`
+      : `${r.solved_count ?? 0}/${r.total_questions} solved`;
+    const score = terminated || r.score_percent == null ? '—' : `${detail} · ${r.score_percent}%`;
+    const meta = [formatDate(r.completed_at), formatDuration(r.time_taken_seconds)].filter(Boolean).join(' · ');
+    return `
+    <div class="interview-card" onclick="window.location.href='${target}'">
+      <div>
+        <div class="interview-role">${isApt ? '🧮' : '💻'} ${escapeHtml(prettyLabel(r.topic, 'Mixed topics'))}</div>
+        <div class="interview-date">📅 ${meta}</div>
+      </div>
+      <div class="interview-meta">
+        <span class="sector-badge sector-private">${escapeHtml(prettyLabel(r.difficulty, 'Mixed'))}</span>
+        <div class="interview-score" style="color:${terminated ? '#f87171' : pctColor(r.score_percent)}">${score}</div>
+        <span class="status-badge status-${r.status}">${terminated ? '🚨 Terminated' : '✅ Completed'}</span>
+      </div>
+    </div>`;
+  }).join('');
+}
+
 async function loadDashboard() {
   try {
     const res = await fetch(`${BACKEND_URL}/api/dashboard`, {
@@ -1098,6 +1175,10 @@ async function loadDashboard() {
 
     // Recent interviews
     renderInterviews(data.recent_interviews);
+
+    // Aptitude tests and coding rounds
+    renderRoundSection('aptitude', data.aptitude);
+    renderRoundSection('coding', data.coding);
 
   } catch (err) {
     console.error('Dashboard error:', err);

@@ -70,6 +70,15 @@
 
     /* Recent Interviews */
     .section-title { font-size: 1.2rem; font-weight: 800; margin-bottom: 1.25rem; color: var(--hv-text-muted); }
+    /* Aptitude + coding result sections on the dashboard */
+    .round-section { margin-top: 2.5rem; }
+    .section-head { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; flex-wrap: wrap; margin-bottom: 1.25rem; }
+    .section-head .section-title { margin-bottom: 0; }
+    .section-link { font-size: 0.9rem; font-weight: 700; color: var(--hv-text-orange); text-decoration: none; cursor: pointer; background: none; border: none; padding: 0; font-family: inherit; }
+    .section-link:hover { text-decoration: underline; }
+    .round-stats { margin-bottom: 1.25rem; }
+    .round-stats .stat-card { padding: 1.1rem 1.25rem; }
+    .round-empty { text-align: center; padding: 2rem 1.5rem; color: var(--hv-text-muted); background: var(--hv-glass-bg); border: 1px dashed rgba(27,111,201,0.25); border-radius: 16px; }
     .interviews-list { display: flex; flex-direction: column; gap: 1rem; }
     .interview-card { background: var(--hv-glass-bg); backdrop-filter: blur(20px); padding: 1.5rem; border-radius: 16px; border: 1px solid rgba(27,111,201,0.15); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; transition: all 0.2s ease; cursor: pointer; }
     .interview-card:hover { border-color: rgba(27,111,201,0.4); background: var(--hv-glass-bg-hover); transform: translateX(4px); }
@@ -432,7 +441,7 @@
         <div class="dashboard-header">
           <div class="dashboard-header-text">
             <div class="dashboard-welcome"><span id="welcomeText">Welcome back!</span></div>
-            <div class="dashboard-sub">Here's your interview progress</div>
+            <div class="dashboard-sub">Here's your interview, aptitude and coding progress</div>
           </div>
 
           <div class="header-actions">
@@ -511,10 +520,37 @@
         </div>
 
         <!-- Recent Interviews -->
-        <div class="section-title">Recent Interviews</div>
+        <div class="section-head">
+          <div class="section-title">Recent Interviews</div>
+          <a class="section-link" href="/history">View all →</a>
+        </div>
         <div class="interviews-list" id="interviewsList">
           <div class="loading-shimmer"></div>
           <div class="loading-shimmer"></div>
+        </div>
+
+        <!-- Aptitude Tests (filled by renderRoundSection in js/dashboard.js) -->
+        <div class="round-section" id="aptitudeSection">
+          <div class="section-head">
+            <div class="section-title">🧮 Aptitude Tests</div>
+            <a class="section-link" href="/history?tab=aptitude">View all →</a>
+          </div>
+          <div class="stats-grid round-stats" id="aptitudeStats"></div>
+          <div class="interviews-list" id="aptitudeList">
+            <div class="loading-shimmer"></div>
+          </div>
+        </div>
+
+        <!-- Coding Rounds -->
+        <div class="round-section" id="codingSection">
+          <div class="section-head">
+            <div class="section-title">💻 Coding Rounds</div>
+            <a class="section-link" href="/history?tab=coding">View all →</a>
+          </div>
+          <div class="stats-grid round-stats" id="codingStats"></div>
+          <div class="interviews-list" id="codingList">
+            <div class="loading-shimmer"></div>
+          </div>
         </div>
 
       </div>

@@ -12,7 +12,7 @@ from datetime import datetime, timedelta
 import logging
 import json
 
-from models.database import get_db, Interview, InterviewQuestion, Feedback, User, to_utc_iso
+from models.database import get_db, Interview, InterviewQuestion, Feedback, User, to_utc_iso, AptitudeAttempt, CodingAttempt
 from models.schemas import InterviewCreate, QuestionAnswer, InterviewResponse, FeedbackCreate, FailInterviewRequest
 from models.plans import get_access
 from routes.auth import get_current_user
@@ -276,6 +276,59 @@ async def get_interview_detail(
 # ============================================================
 # GET /api/dashboard — User stats for dashboard
 # ============================================================
+# ============================================================
+# Aptitude + coding summaries for the dashboard (read-only)
+# Same rows /aptitude/attempts and /coding/attempts list for "My Reports":
+# finished rounds only (completed or cheating_terminated). Averages and
+# bests use completed rounds only. NULL-tolerant, and a problem here must
+# never break the dashboard, so the caller wraps it in try/except.
+# ============================================================
+def _round_summary(db: Session, model, user_id: int, solved_attr: str = None):
+    rows = db.query(model).filter(
+        model.user_id == user_id,
+        model.status.in_(["completed", "cheating_terminated"]),
+    ).order_by(model.completed_at.desc()).all()
+    done = [r for r in rows if r.status == "completed" and r.score_percent is not None]
+    scores = [r.score_percent for r in done]
+
+    recent = []
+    for r in rows[:5]:
+        item = {
+            "id": r.id,
+            "topic": r.topic,
+            "difficulty": r.difficulty,
+            "total_questions": r.total_questions,
+            "score_percent": r.score_percent,
+            "time_taken_seconds": r.time_taken_seconds,
+            "status": r.status,
+            "completed_at": to_utc_iso(r.completed_at),
+        }
+        if solved_attr:
+            item["solved_count"] = getattr(r, solved_attr)
+        else:
+            item["correct_count"] = r.correct_count
+        recent.append(item)
+
+    summary = {
+        "completed": len([r for r in rows if r.status == "completed"]),
+        "average_score": round(sum(scores) / len(scores), 1) if scores else None,
+        "best_score": round(max(scores), 1) if scores else None,
+        "recent": recent,
+    }
+    if solved_attr:
+        summary["problems_solved"] = sum((getattr(r, solved_attr) or 0) for r in done)
+    return summary
+
+
+def _safe_round_summary(db: Session, model, user_id: int, solved_attr: str = None):
+    try:
+        return _round_summary(db, model, user_id, solved_attr)
+    except Exception:
+        logger.exception("dashboard: could not build %s summary", model.__name__)
+        db.rollback()
+        return None
+
+
 @router.get("/dashboard")
 async def get_dashboard_stats(
     current_user: User = Depends(get_current_user),
@@ -367,7 +420,9 @@ async def get_dashboard_stats(
                 "remaining": org["remaining"],
             } if org else None,
         },
-        "recent_interviews": recent
+        "recent_interviews": recent,
+        "aptitude": _safe_round_summary(db, AptitudeAttempt, current_user.id),
+        "coding": _safe_round_summary(db, CodingAttempt, current_user.id, "solved_count"),
     }
 
 
