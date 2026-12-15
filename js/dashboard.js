@@ -992,40 +992,66 @@ function dvEmpty(icon, title, text, href, linkLabel) {
   return `<div class="dv-empty"><div class="dv-empty-ic">${dvIcon(icon)}</div><b>${title}</b><span>${text}</span>${href ? `<a href="${href}">${linkLabel}</a>` : ''}</div>`;
 }
 
-function kpiTile(cls, icon, value, label, suffix) {
-  return `<div class="dv-kpi ${cls}"><div class="dv-kpi-ic">${dvIcon(icon)}</div><div><div class="dv-kpi-num">${value}${suffix ? `<small>${suffix}</small>` : ''}</div><div class="dv-kpi-label">${label}</div></div></div>`;
+// One score card per round type. Clicking it opens that round's tab below.
+function roundCard(tab, cls, icon, name, score, unit, barPct, sub) {
+  const has = score != null;
+  return `<button type="button" class="dv-round ${cls}" onclick="openDashTab('${tab}')" aria-label="Open ${name} results">
+    <span class="dv-round-head"><span class="dv-round-ic">${dvIcon(icon)}</span><span class="dv-round-name">${name}</span><span class="dv-round-go">→</span></span>
+    <span class="dv-round-score">${has ? score : '—'}${has ? `<small>${unit}</small>` : ''}</span>
+    <span class="dv-round-bar"><i style="width:${has ? Math.max(3, Math.min(100, barPct)) : 0}%"></i></span>
+    <span class="dv-round-sub">${sub}</span>
+  </button>`;
 }
 
-function renderStats(stats) {
-  const avg = stats.average_score != null && stats.average_score !== '' ? Number(stats.average_score) : null;
-  const C = 2 * Math.PI * 52;
-  const off = avg == null ? C : C * (1 - Math.min(avg, 10) / 10);
-  const completed = stats.completed_interviews || 0, total = stats.total_interviews || 0;
-  const best = stats.best_score ? stats.best_score : null;
-  const left = stats.access ? stats.access.remaining : 0;
+function openDashTab(name) {
+  setDashTab(name);
+  const card = document.getElementById('activityCard');
+  if (card) card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
 
-  let line;
-  if (!total) line = 'Take your first interview to see your score here.';
-  else if (avg == null) line = 'Finish an interview to get your average score.';
-  else line = `You've completed <b>${completed}</b> of <b>${total}</b> interviews${best ? `, with a best of <b>${best}/10</b>` : ''}.`;
+// stats = interviews, apt / cod = aptitude + coding blocks (may be null on an older backend)
+function renderStats(stats, apt, cod) {
+  const num = (v) => (v != null && v !== '' && !isNaN(Number(v)) ? Number(v) : null);
+  const ivAvg = num(stats.average_score);              // out of 10
+  const aptAvg = apt && apt.completed ? num(apt.average_score) : null;   // percent
+  const codAvg = cod && cod.completed ? num(cod.average_score) : null;   // percent
+
+  // Overall = equal-weight mean of whichever rounds have a score, all on a /10 scale
+  const parts = [ivAvg, aptAvg != null ? aptAvg / 10 : null, codAvg != null ? codAvg / 10 : null].filter(v => v != null);
+  const overall = parts.length ? Math.round((parts.reduce((x, y) => x + y, 0) / parts.length) * 10) / 10 : null;
+
+  const C = 2 * Math.PI * 52;
+  const off = overall == null ? C : C * (1 - Math.min(overall, 10) / 10);
+  const completed = stats.completed_interviews || 0, total = stats.total_interviews || 0;
+  const left = stats.access ? stats.access.remaining : 0;
+  const best = stats.best_score ? stats.best_score : null;
+
+  const counts = [
+    `${completed} interview${completed === 1 ? '' : 's'}`,
+    apt ? `${apt.completed || 0} aptitude test${apt.completed === 1 ? '' : 's'}` : null,
+    cod ? `${cod.completed || 0} coding round${cod.completed === 1 ? '' : 's'}` : null,
+  ].filter(Boolean).map((t, i, a) => `<span style="white-space:nowrap">${t}${i < a.length - 1 ? ' ·' : ''}</span>`).join(' ');
+  const basis = parts.length > 1 ? 'Combined across interviews, aptitude and coding.' : parts.length === 1 ? 'Complete aptitude and coding rounds to include them here.' : 'Finish your first round to get a score.';
 
   document.getElementById('statsGrid').innerHTML = `
     <section class="dv-progress">
-      <div class="dv-ring" role="img" aria-label="Average score ${avg == null ? 'not available yet' : avg + ' out of 10'}">
+      <div class="dv-ring" role="img" aria-label="Overall score ${overall == null ? 'not available yet' : overall + ' out of 10'}">
         <svg viewBox="0 0 120 120"><circle class="trk" cx="60" cy="60" r="52"/><circle class="fill" cx="60" cy="60" r="52" style="--c:${C.toFixed(1)};--off:${off.toFixed(1)}"/></svg>
-        <div class="dv-ring-c"><b>${avg == null ? '—' : avg}</b><span>out of 10</span></div>
+        <div class="dv-ring-c"><b>${overall == null ? '—' : overall}</b><span>out of 10</span></div>
       </div>
       <div class="dv-progress-body">
-        <div class="dv-eyebrow">Average score</div>
-        <h2>${avg == null ? 'No score yet' : avg >= 8 ? 'Interview-ready' : avg >= 6 ? 'Getting there' : 'Keep practising'}</h2>
-        <p>${line}</p>
+        <div class="dv-eyebrow">Overall score</div>
+        <h2>${overall == null ? 'No score yet' : overall >= 8 ? 'Interview-ready' : overall >= 6 ? 'Getting there' : 'Keep practising'}</h2>
+        <p>${basis}<br><b>${counts}</b></p>
       </div>
     </section>
-    <div class="dv-kpis">
-      ${kpiTile('', 'target', total, 'Total interviews')}
-      ${kpiTile('t-green', 'check', completed, 'Completed')}
-      ${kpiTile('t-orange', 'ticket', left, 'Interviews left')}
-      ${kpiTile('t-navy', 'trophy', best || '—', 'Best score', best ? '/10' : '')}
+    <div class="dv-rounds">
+      ${roundCard('interviews', '', 'briefcase', 'Interviews', ivAvg, '/10', (ivAvg || 0) * 10,
+        `${completed}/${total} completed${best ? ` · best ${best}` : ''} · <b>${left} left</b>`)}
+      ${roundCard('aptitude', 't-orange', 'calc', 'Aptitude', aptAvg, '%', aptAvg || 0,
+        apt ? `${apt.completed || 0} test${apt.completed === 1 ? '' : 's'}${apt.best_score != null ? ` · best ${apt.best_score}%` : ''}` : 'Not available')}
+      ${roundCard('coding', 't-green', 'code', 'Coding', codAvg, '%', codAvg || 0,
+        cod ? `${cod.completed || 0} round${cod.completed === 1 ? '' : 's'} · ${cod.problems_solved || 0} solved${cod.best_score != null ? ` · best ${cod.best_score}%` : ''}` : 'Not available')}
     </div>`;
 }
 
@@ -1208,7 +1234,7 @@ async function loadDashboard() {
     renderOrgBanner(data.user, data.stats);
 
     // Stats
-    renderStats(data.stats);
+    renderStats(data.stats, data.aptitude, data.coding);
 
     // Recent interviews
     renderInterviews(data.recent_interviews);
