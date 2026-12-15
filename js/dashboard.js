@@ -969,86 +969,106 @@ function renderOrgBanner(user, stats) {
   banner.classList.remove('hidden');
 }
 
+// ────────────────────────────────────────────
+// Dashboard v2 rendering — progress hero, KPI tiles, and ONE tabbed
+// activity card (Interviews · Aptitude · Coding)
+// instead of three long stacked sections.
+// ────────────────────────────────────────────
+
+const DV_ICONS = {
+  briefcase: '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/><path d="M3 13h18"/>',
+  landmark: '<path d="M3 10l9-6 9 6"/><path d="M5 10v8M9.5 10v8M14.5 10v8M19 10v8"/><path d="M3 20h18"/>',
+  calc: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 12h2m3 0h3M8 16h2m3 0h3"/>',
+  code: '<path d="M8 8l-4 4 4 4"/><path d="M16 8l4 4-4 4"/><path d="M14 5l-4 14"/>',
+  target: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1" fill="currentColor" stroke="none"/>',
+  check: '<circle cx="12" cy="12" r="9"/><path d="M8 12.3l2.7 2.7L16 9.5"/>',
+  ticket: '<path d="M4 8a2 2 0 0 0 0 4v0a2 2 0 0 1 0 4v2a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2a2 2 0 0 1 0-4v0a2 2 0 0 1 0-4V6a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1z"/><path d="M14 5v14" stroke-dasharray="2 2.5"/>',
+  trophy: '<path d="M8 4h8v5a4 4 0 0 1-8 0z"/><path d="M8 6H5v1a3 3 0 0 0 3 3M16 6h3v1a3 3 0 0 1-3 3"/><path d="M12 13v4M8.5 20h7M10 17h4"/>',
+  clipboard: '<rect x="6" y="4" width="12" height="17" rx="1.5"/><path d="M9 3.5h6a1 1 0 0 1 1 1V6H8V4.5a1 1 0 0 1 1-1z"/><path d="M9 11h6M9 15h6"/>',
+};
+const dvIcon = (n) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${DV_ICONS[n] || ''}</svg>`;
+
+function dvEmpty(icon, title, text, href, linkLabel) {
+  return `<div class="dv-empty"><div class="dv-empty-ic">${dvIcon(icon)}</div><b>${title}</b><span>${text}</span>${href ? `<a href="${href}">${linkLabel}</a>` : ''}</div>`;
+}
+
+function kpiTile(cls, icon, value, label, suffix) {
+  return `<div class="dv-kpi ${cls}"><div class="dv-kpi-ic">${dvIcon(icon)}</div><div><div class="dv-kpi-num">${value}${suffix ? `<small>${suffix}</small>` : ''}</div><div class="dv-kpi-label">${label}</div></div></div>`;
+}
+
 function renderStats(stats) {
+  const avg = stats.average_score != null && stats.average_score !== '' ? Number(stats.average_score) : null;
+  const C = 2 * Math.PI * 52;
+  const off = avg == null ? C : C * (1 - Math.min(avg, 10) / 10);
+  const completed = stats.completed_interviews || 0, total = stats.total_interviews || 0;
+  const best = stats.best_score ? stats.best_score : null;
+  const left = stats.access ? stats.access.remaining : 0;
+
+  let line;
+  if (!total) line = 'Take your first interview to see your score here.';
+  else if (avg == null) line = 'Finish an interview to get your average score.';
+  else line = `You've completed <b>${completed}</b> of <b>${total}</b> interviews${best ? `, with a best of <b>${best}/10</b>` : ''}.`;
+
   document.getElementById('statsGrid').innerHTML = `
-    <div class="stat-card">
-      <div class="stat-icon">🎯</div>
-      <div class="stat-value stat-purple">${stats.total_interviews}</div>
-      <div class="stat-label">Total Interviews</div>
-    </div>
-    <div class="stat-card">
-      <div class="stat-icon">🎟️</div>
-      <div class="stat-value stat-purple">${stats.access ? stats.access.remaining : 0}</div>
-      <div class="stat-label">Interviews Left</div>
-    </div>
-    <div class="stat-card">
-      <div class="stat-icon">✅</div>
-      <div class="stat-value stat-green">${stats.completed_interviews}</div>
-      <div class="stat-label">Completed</div>
-    </div>
-    <div class="stat-card">
-      <div class="stat-icon">⭐</div>
-      <div class="stat-value stat-yellow">${stats.average_score || '—'}</div>
-      <div class="stat-label">Average Score</div>
-    </div>
-    <div class="stat-card">
-      <div class="stat-icon">🏆</div>
-      <div class="stat-value stat-pink">${stats.best_score || '—'}</div>
-      <div class="stat-label">Best Score</div>
+    <section class="dv-progress">
+      <div class="dv-ring" role="img" aria-label="Average score ${avg == null ? 'not available yet' : avg + ' out of 10'}">
+        <svg viewBox="0 0 120 120"><circle class="trk" cx="60" cy="60" r="52"/><circle class="fill" cx="60" cy="60" r="52" style="--c:${C.toFixed(1)};--off:${off.toFixed(1)}"/></svg>
+        <div class="dv-ring-c"><b>${avg == null ? '—' : avg}</b><span>out of 10</span></div>
+      </div>
+      <div class="dv-progress-body">
+        <div class="dv-eyebrow">Average score</div>
+        <h2>${avg == null ? 'No score yet' : avg >= 8 ? 'Interview-ready' : avg >= 6 ? 'Getting there' : 'Keep practising'}</h2>
+        <p>${line}</p>
+      </div>
+    </section>
+    <div class="dv-kpis">
+      ${kpiTile('', 'target', total, 'Total interviews')}
+      ${kpiTile('t-green', 'check', completed, 'Completed')}
+      ${kpiTile('t-orange', 'ticket', left, 'Interviews left')}
+      ${kpiTile('t-navy', 'trophy', best || '—', 'Best score', best ? '/10' : '')}
     </div>`;
 }
 
 function getSectorBadge(i) {
-  if (i.sector === 'government') {
-    const label = i.government_domain ? `🏛️ ${escapeHtml(i.government_domain)}` : '🏛️ Government';
-    return `<span class="sector-badge sector-government">${label}</span>`;
-  }
-  return `<span class="sector-badge sector-private">💼 Private</span>`;
+  if (i.sector === 'government') return `<span class="dv-tag">${escapeHtml(i.government_domain || 'Government')}</span>`;
+  return '';
 }
 
 function getRoundBadge(i) {
   if (i.sector !== 'private' || !i.interview_round || i.interview_round === 'mixed') return '';
-  const map = {
-    technical: { icon: '🖥️', label: 'Technical Round' },
-    hr: { icon: '🗣️', label: 'HR Round' }
-  };
-  const r = map[i.interview_round];
-  if (!r) return '';
-  return `<span class="sector-badge" style="background:rgba(242,138,75,0.15);color:var(--hv-text-orange);border:1px solid rgba(242,138,75,0.3)">${r.icon} ${r.label}</span>`;
+  const label = { technical: 'Technical', hr: 'HR' }[i.interview_round];
+  return label ? `<span class="dv-tag orange">${label}</span>` : '';
+}
+
+const DV_STATUS = { completed: 'Completed', in_progress: 'In progress', cheating_terminated: 'Terminated', failed: 'Failed' };
+const dvStatus = (s, title) => `<span class="dv-status s-${s}" ${title ? `title="${escapeHtml(title)}"` : ''}>${DV_STATUS[s] || 'In progress'}</span>`;
+
+function setCount(id, n) {
+  const el = document.getElementById(id);
+  if (el) el.textContent = n;
 }
 
 function renderInterviews(interviews) {
   const list = document.getElementById('interviewsList');
+  setCount('cntInterviews', interviews ? interviews.length : 0);
   if (!interviews || interviews.length === 0) {
-    list.innerHTML = `
-      <div class="empty-state">
-        <div class="empty-state-icon">📋</div>
-        <div style="font-weight:700;font-size:1.1rem;margin-bottom:0.5rem">No interviews yet</div>
-        <div style="font-size:0.9rem">Start your first interview to see your progress here</div>
-      </div>`;
+    list.innerHTML = dvEmpty('briefcase', 'No interviews yet', 'Start your first interview and your progress will show up here.', '', '');
     return;
   }
-
-  list.innerHTML = interviews.map(i => `
-    <div class="interview-card" onclick="window.location.href='/history?id=${i.id}'">
-      <div>
-        <div class="interview-role">${escapeHtml(i.role)}</div>
-        <div class="interview-date">📅 ${formatDate(i.started_at)}</div>
+  list.innerHTML = interviews.slice(0, 5).map(i => {
+    const gov = i.sector === 'government';
+    const score = i.overall_score;
+    return `
+    <a class="dv-row" href="/history?id=${i.id}">
+      <div class="dv-row-ic ${gov ? 'gov' : ''}">${dvIcon(gov ? 'landmark' : 'briefcase')}</div>
+      <div style="min-width:0">
+        <div class="dv-row-title">${escapeHtml(i.role)}</div>
+        <div class="dv-row-meta"><span>${formatDate(i.started_at)}</span>${getSectorBadge(i)}${getRoundBadge(i)}</div>
       </div>
-      <div class="interview-meta">
-        ${getSectorBadge(i)}
-        ${getRoundBadge(i)}
-        <div class="interview-score" style="color:${getScoreColor(i.overall_score)}">
-          ${i.overall_score != null ? `${i.overall_score}/10` : '—'}
-        </div>
-        <span class="status-badge status-${i.status}" ${i.status === 'failed' && i.failure_reason ? `title="${escapeHtml(i.failure_reason)}"` : ''}>
-         ${i.status === 'completed' ? '✅ Completed'
-            : i.status === 'cheating_terminated' ? '🚨 Terminated'
-            : i.status === 'failed' ? '⚠️ Failed'
-            : '🔄 In Progress'}
-        </span>
-      </div>
-    </div>`).join('');
+      <div class="dv-row-score" style="color:${getScoreColor(score)}">${score != null ? `${score}<small>out of 10</small>` : '—'}</div>
+      ${dvStatus(i.status, i.status === 'failed' ? i.failure_reason : '')}
+    </a>`;
+  }).join('');
 }
 
 // ────────────────────────────────────────────
@@ -1056,9 +1076,9 @@ function renderInterviews(interviews) {
 // ────────────────────────────────────────────
 function pctColor(pct) {
   if (pct == null) return 'var(--hv-text-muted)';
-  if (pct >= 70) return '#4C7A5E';
-  if (pct >= 40) return '#eab308';
-  return '#f87171';
+  if (pct >= 70) return 'var(--hv-text-green)';
+  if (pct >= 40) return 'var(--hv-text-amber)';
+  return 'var(--hv-text-red)';
 }
 
 function prettyLabel(text, fallback) {
@@ -1073,60 +1093,77 @@ function formatDuration(sec) {
   return m > 0 ? `${m}m ${s}s` : `${s}s`;
 }
 
-function miniStat(icon, value, label, cls) {
-  return `<div class="stat-card"><div class="stat-icon">${icon}</div><div class="stat-value ${cls}">${value}</div><div class="stat-label">${label}</div></div>`;
-}
+const dvChip = (value, label) => `<span class="dv-chip"><b>${value}</b>${label}</span>`;
 
 // kind: 'aptitude' | 'coding'
 function renderRoundSection(kind, block) {
   const isApt = kind === 'aptitude';
   const statsEl = document.getElementById(isApt ? 'aptitudeStats' : 'codingStats');
   const listEl = document.getElementById(isApt ? 'aptitudeList' : 'codingList');
-  const sectionEl = document.getElementById(isApt ? 'aptitudeSection' : 'codingSection');
   if (!statsEl || !listEl) return;
-  if (!block) { sectionEl.style.display = 'none'; return; }   // older backend: nothing to show
+  if (!block) {                                   // older backend: nothing to show
+    const tab = document.getElementById(isApt ? 'tabAptitude' : 'tabCoding');
+    if (tab) tab.style.display = 'none';
+    return;
+  }
+  setCount(isApt ? 'cntAptitude' : 'cntCoding', block.completed || 0);
 
   const pct = (v) => (v == null ? '—' : `${v}%`);
   statsEl.innerHTML = isApt
-    ? miniStat('📝', block.completed, 'Tests Completed', 'stat-purple')
-      + miniStat('⭐', pct(block.average_score), 'Average Score', 'stat-yellow')
-      + miniStat('🏆', pct(block.best_score), 'Best Score', 'stat-pink')
-    : miniStat('📝', block.completed, 'Rounds Completed', 'stat-purple')
-      + miniStat('✅', block.problems_solved || 0, 'Problems Solved', 'stat-green')
-      + miniStat('⭐', pct(block.average_score), 'Average Score', 'stat-yellow')
-      + miniStat('🏆', pct(block.best_score), 'Best Score', 'stat-pink');
+    ? dvChip(block.completed, 'completed') + dvChip(pct(block.average_score), 'average') + dvChip(pct(block.best_score), 'best')
+    : dvChip(block.completed, 'rounds') + dvChip(block.problems_solved || 0, 'problems solved') + dvChip(pct(block.average_score), 'average') + dvChip(pct(block.best_score), 'best');
 
   if (!block.recent || block.recent.length === 0) {
-    listEl.innerHTML = `
-      <div class="round-empty">
-        <div style="font-weight:700;margin-bottom:0.4rem">${isApt ? 'No aptitude tests yet' : 'No coding rounds yet'}</div>
-        <a class="section-link" href="${isApt ? '/aptitude' : '/coding'}">${isApt ? 'Take an aptitude test →' : 'Start a coding round →'}</a>
-      </div>`;
+    statsEl.style.display = 'none';
+    listEl.innerHTML = isApt
+      ? dvEmpty('calc', 'No aptitude tests yet', 'Practise quantitative, logical and verbal questions under a timer.', '/aptitude', 'Take an aptitude test →')
+      : dvEmpty('code', 'No coding rounds yet', 'Solve problems in a live editor, just like a real coding round.', '/coding', 'Start a coding round →');
     return;
   }
+  statsEl.style.display = '';
 
   const target = isApt ? '/history?tab=aptitude' : '/history?tab=coding';
-  listEl.innerHTML = block.recent.map(r => {
+  listEl.innerHTML = block.recent.slice(0, 4).map(r => {
     const terminated = r.status === 'cheating_terminated';
-    const detail = isApt
-      ? `${r.correct_count ?? 0}/${r.total_questions} correct`
-      : `${r.solved_count ?? 0}/${r.total_questions} solved`;
-    const score = terminated || r.score_percent == null ? '—' : `${detail} · ${r.score_percent}%`;
+    const detail = isApt ? `${r.correct_count ?? 0}/${r.total_questions} correct` : `${r.solved_count ?? 0}/${r.total_questions} solved`;
     const meta = [formatDate(r.completed_at), formatDuration(r.time_taken_seconds)].filter(Boolean).join(' · ');
     return `
-    <div class="interview-card" onclick="window.location.href='${target}'">
-      <div>
-        <div class="interview-role">${isApt ? '🧮' : '💻'} ${escapeHtml(prettyLabel(r.topic, 'Mixed topics'))}</div>
-        <div class="interview-date">📅 ${meta}</div>
+    <a class="dv-row" href="${target}">
+      <div class="dv-row-ic">${dvIcon(isApt ? 'calc' : 'code')}</div>
+      <div style="min-width:0">
+        <div class="dv-row-title">${escapeHtml(prettyLabel(r.topic, 'Mixed topics'))}</div>
+        <div class="dv-row-meta"><span>${meta}</span><span class="dv-tag">${escapeHtml(prettyLabel(r.difficulty, 'Mixed'))}</span></div>
       </div>
-      <div class="interview-meta">
-        <span class="sector-badge sector-private">${escapeHtml(prettyLabel(r.difficulty, 'Mixed'))}</span>
-        <div class="interview-score" style="color:${terminated ? '#f87171' : pctColor(r.score_percent)}">${score}</div>
-        <span class="status-badge status-${r.status}">${terminated ? '🚨 Terminated' : '✅ Completed'}</span>
-      </div>
-    </div>`;
+      <div class="dv-row-score" style="color:${terminated ? 'var(--hv-text-red)' : pctColor(r.score_percent)}">${terminated || r.score_percent == null ? '—' : `${r.score_percent}%<small>${detail}</small>`}</div>
+      ${dvStatus(terminated ? 'cheating_terminated' : 'completed')}
+    </a>`;
   }).join('');
 }
+
+// ── Tabs ──
+const DV_VIEW_ALL = { interviews: '/history', aptitude: '/history?tab=aptitude', coding: '/history?tab=coding' };
+function setDashTab(name) {
+  document.querySelectorAll('#dvTabs .dv-tab').forEach(t => {
+    const on = t.dataset.tab === name;
+    t.classList.toggle('active', on);
+    t.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
+  document.querySelectorAll('#activityCard .dv-pane').forEach(p => p.classList.toggle('active', p.dataset.pane === name));
+  const link = document.getElementById('dvViewAll');
+  if (link) { link.hidden = !DV_VIEW_ALL[name]; link.href = DV_VIEW_ALL[name] || '#'; }
+  try { sessionStorage.setItem('dvTab', name); } catch (e) {}
+}
+(function initDashTabs() {
+  const bar = document.getElementById('dvTabs');
+  if (!bar) return;
+  bar.addEventListener('click', (e) => {
+    const b = e.target.closest('.dv-tab');
+    if (b && b.style.display !== 'none') setDashTab(b.dataset.tab);
+  });
+  let saved = null;
+  try { saved = sessionStorage.getItem('dvTab'); } catch (e) {}
+  if (saved && bar.querySelector(`[data-tab="${saved}"]`)) setDashTab(saved);
+})();
 
 async function loadDashboard() {
   try {
@@ -1152,7 +1189,7 @@ async function loadDashboard() {
 
     // Welcome text
     document.getElementById('welcomeText').textContent =
-      `Welcome back, ${data.user.name.split(' ')[0]}! 👋`;
+      `Welcome back, ${data.user.name.split(' ')[0]}`;
 
     // Keep the quota numbers BEFORE rendering profile widgets — the plan
     // banners read "X of Y interviews left" from dashStats.
