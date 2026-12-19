@@ -6,18 +6,46 @@
 //   state.js -> setup.js -> media.js -> speech.js -> conversation.js -> recording.js
 // ════════════════════════════════════════════════
 
-function showSetupError(msg) {
+function showSetupError(msg, ms = 4000) {
   const el = document.getElementById('setupError');
   el.textContent = msg;
   el.classList.add('show');
-  setTimeout(() => el.classList.remove('show'), 4000);
+  setTimeout(() => el.classList.remove('show'), ms);
 }
 
-function showSetupErrorGov(msg) {
+function showSetupErrorGov(msg, ms = 4000) {
   const el = document.getElementById('setupErrorGov');
   el.textContent = msg;
   el.classList.add('show');
-  setTimeout(() => el.classList.remove('show'), 4000);
+  setTimeout(() => el.classList.remove('show'), ms);
+}
+
+// Every student: the account name must appear on the resume.
+// Same rules as models/name_match.py (the server repeats this check and is the one that blocks).
+function _nmWords(s) {
+  return ((s || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().match(/[a-z0-9\u0900-\u097f]+/g)) || [];
+}
+function _nmOneEdit(a, b) {
+  if (a === b) return true;
+  if (Math.abs(a.length - b.length) > 1) return false;
+  if (a.length === b.length) { let d = 0; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) d++; return d <= 1; }
+  if (a.length > b.length) [a, b] = [b, a];
+  let i = 0; while (i < a.length && a[i] === b[i]) i++;
+  return a.slice(i) === b.slice(i + 1);
+}
+function nameMatchesResume(accountName, text) {
+  const wanted = _nmWords(accountName);
+  if (!wanted.length) return false;
+  const head = _nmWords((text || '').slice(0, 1000));
+  const set = new Set(head);
+  return wanted.every(w => {
+    if (w.length === 1) return head.some(h => h.startsWith(w));
+    if (set.has(w)) return true;
+    return w.length >= 5 && head.some(h => h.length >= 4 && _nmOneEdit(w, h));
+  });
+}
+function nameMismatchMessage(name) {
+  return `The name on your account (${name}) does not match the name on your resume. Please use your real name, exactly as on your resume, and upload your own resume. If your account name is wrong, ask your college or contact Intervyx support to correct it.`;
 }
 
 // Interview quota used up — free trial, plan or organization (backend returns 402) — unlike a normal setup
@@ -90,6 +118,16 @@ async function handleInterviewStart(sector) {
     currentInterviewRound = 'mixed'; // round selection is private-sector only
   }
 
+  // Every student: the account name must match the resume (or biodata).
+  {
+    const proof = sector === 'private' ? resumeText : (biodataToSend || '');
+    if (!nameMatchesResume(currentUser && currentUser.name, proof)) {
+      const msg = nameMismatchMessage(currentUser && currentUser.name);
+      if (sector === 'private') showSetupError(msg, 15000); else showSetupErrorGov(msg, 15000);
+      return;
+    }
+  }
+
   // Fullscreen must be requested synchronously inside the click, before
   // any await below — browsers drop the user-gesture after an await.
   if (typeof lockInterviewFullscreen === 'function') lockInterviewFullscreen();
@@ -112,7 +150,8 @@ async function handleInterviewStart(sector) {
         biodata_source: biodataSource,
         candidate_summary: candidateSummary,
         target_company: targetCompany,
-        interview_round: interviewRound
+        interview_round: interviewRound,
+        resume_text: sector === 'private' ? resumeText.slice(0, 2000) : null
       })
     });
 
@@ -129,9 +168,9 @@ async function handleInterviewStart(sector) {
         // organization admin is the other option).
         showQuotaExceededError(sector, message, /* showPlansLink */ true);
       } else if (sector === 'private') {
-        showSetupError(err.detail?.message || err.detail || 'Could not start interview. Please try again.');
+        showSetupError(err.detail?.message || err.detail || 'Could not start interview. Please try again.', 15000);
       } else {
-        showSetupErrorGov(err.detail?.message || err.detail || 'Could not start interview. Please try again.');
+        showSetupErrorGov(err.detail?.message || err.detail || 'Could not start interview. Please try again.', 15000);
       }
       return;
     }

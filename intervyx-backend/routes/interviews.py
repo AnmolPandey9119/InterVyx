@@ -15,6 +15,7 @@ import json
 from models.database import get_db, Interview, InterviewQuestion, Feedback, User, to_utc_iso, AptitudeAttempt, CodingAttempt
 from models.schemas import InterviewCreate, QuestionAnswer, InterviewResponse, FeedbackCreate, FailInterviewRequest
 from models.plans import get_access
+from models.name_match import name_matches, NAME_MISMATCH_MESSAGE
 from routes.auth import get_current_user
 
 logger = logging.getLogger(__name__)
@@ -89,6 +90,28 @@ async def create_interview(
                 "error_code": access["blocked_reason"],
                 "message": access["message"],
             }
+        )
+
+    # EVERY student (individual or college): the name on the resume (or biodata)
+    # must match the name on the account. Checked BEFORE the interview row is
+    # created, so a blocked attempt never uses up an interview.
+    proof_text = payload.resume_text if payload.sector != "government" else payload.biodata
+    if not (proof_text or "").strip():
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "error_code": "resume_required",
+                "message": "Please upload your resume first. The name on it is checked against your account name.",
+            },
+        )
+    if not name_matches(current_user.name, proof_text):
+        logger.info(f"Interview blocked (name mismatch): user={current_user.email}")
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "error_code": "name_mismatch",
+                "message": NAME_MISMATCH_MESSAGE.format(name=current_user.name),
+            },
         )
 
     interview = Interview(

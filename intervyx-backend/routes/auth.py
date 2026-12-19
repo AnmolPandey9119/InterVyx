@@ -395,6 +395,13 @@ async def update_profile(
             raise HTTPException(status_code=400, detail="Name cannot be empty")
         if len(name) > 100:
             raise HTTPException(status_code=400, detail="Name is too long")
+        if name != (current_user.name or "").strip():
+            # The name is what interviews are checked against the resume with,
+            # so a student cannot rename themselves to match someone else's resume.
+            raise HTTPException(
+                status_code=403,
+                detail="Your name is fixed because interviews are checked against the name on your resume. If it is wrong, please contact Intervyx support to correct it.",
+            )
         current_user.name = name
 
     if payload.profile_picture is not None:

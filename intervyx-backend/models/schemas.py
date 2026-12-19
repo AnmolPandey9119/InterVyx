@@ -145,6 +145,9 @@ class InterviewCreate(BaseModel):
     candidate_summary: Optional[str] = None
     target_company: Optional[str] = None  # optional, private sector only
     interview_round: Optional[str] = "mixed"  # 'technical' | 'hr' | 'mixed' — private sector only
+    # Top of the resume text (private sector), so the server can check that the
+    # name on the resume matches the account name. Used for that check, NOT stored.
+    resume_text: Optional[str] = None
 
 class QuestionAnswer(BaseModel):
     question_text: str
