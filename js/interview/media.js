@@ -33,9 +33,32 @@ function _nmOneEdit(a, b) {
   let i = 0; while (i < a.length && a[i] === b[i]) i++;
   return a.slice(i) === b.slice(i + 1);
 }
+function _nmSquashed(wanted, text) {
+  const words = wanted.filter(w => w.length >= 2);
+  if (!words.length) return false;
+  const sq = _nmWords((text || '').slice(0, 1000)).join('');
+  const chain = ws => {
+    let start = sq.indexOf(ws[0]);
+    while (start !== -1) {
+      let pos = start + ws[0].length, ok = true;
+      for (const w of ws.slice(1)) {
+        const i = sq.indexOf(w, pos);
+        if (i === -1 || i - pos > 20) { ok = false; break; }
+        pos = i + w.length;
+      }
+      if (ok) return true;
+      start = sq.indexOf(ws[0], start + 1);
+    }
+    return false;
+  };
+  return chain(words) || chain(words.slice().reverse());
+}
 function nameMatchesResume(accountName, text) {
   const wanted = _nmWords(accountName);
   if (!wanted.length) return false;
+  return _nmTokenMatch(wanted, text) || _nmSquashed(wanted, text);
+}
+function _nmTokenMatch(wanted, text) {
   const head = _nmWords((text || '').slice(0, 1000));
   const set = new Set(head);
   return wanted.every(w => {

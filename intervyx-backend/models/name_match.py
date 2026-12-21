@@ -18,6 +18,10 @@
 #     any resume word that starts with that letter.
 #   - One typo is tolerated in words of 5+ letters (PDF text extraction
 #     sometimes drops or swaps a character).
+#   - Spacing is ignored: stylish resumes print the name letter-spaced
+#     ("A N M O L  PA N D E Y"), which PDF extraction returns as separate
+#     letters. A second pass squashes the text (removes all spaces and
+#     punctuation) and looks for the name words in order, close together.
 # ============================================================
 import re
 import unicodedata
@@ -46,10 +50,43 @@ def _one_edit_apart(a: str, b: str) -> bool:
     return a[i:] == b[i + 1:]
 
 
+def _squashed_match(wanted, text: str, head_chars: int) -> bool:
+    """Name words (2+ letters) found in order, within 20 characters of each
+    other, in the text with all spaces/punctuation removed. Tried in the given
+    order and reversed ("Pandey Anmol")."""
+    words = [w for w in wanted if len(w) >= 2]
+    if not words:
+        return False
+    sq = "".join(_words((text or "")[:head_chars]))
+
+    def chain(ws):
+        start = sq.find(ws[0])
+        while start != -1:
+            pos, ok = start + len(ws[0]), True
+            for w in ws[1:]:
+                i = sq.find(w, pos)
+                if i == -1 or i - pos > 20:
+                    ok = False
+                    break
+                pos = i + len(w)
+            if ok:
+                return True
+            start = sq.find(ws[0], start + 1)
+        return False
+
+    return chain(words) or chain(words[::-1])
+
+
 def name_matches(account_name: str, text: str, head_chars: int = HEAD_CHARS) -> bool:
     wanted = _words(account_name)
     if not wanted:
         return False
+    if _token_match(wanted, text, head_chars):
+        return True
+    return _squashed_match(wanted, text, head_chars)
+
+
+def _token_match(wanted, text: str, head_chars: int) -> bool:
     head = _words((text or "")[:head_chars])
     head_set = set(head)
     for w in wanted:
