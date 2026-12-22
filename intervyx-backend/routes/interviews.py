@@ -7,7 +7,7 @@
 import httpx
 import os
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 from datetime import datetime, timedelta
 import logging
 import json
@@ -352,14 +352,19 @@ def _safe_round_summary(db: Session, model, user_id: int, solved_attr: str = Non
         return None
 
 
+# A plain "def" on purpose: FastAPI runs it in a worker thread, so its database
+# calls no longer hold up every other request while they wait.
 @router.get("/dashboard")
-async def get_dashboard_stats(
+def get_dashboard_stats(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
     _reconcile_stale_interviews(db, current_user.id)
 
-    interviews = db.query(Interview).filter(
+    # biodata / candidate_summary are long text the dashboard never shows.
+    interviews = db.query(Interview).options(
+        defer(Interview.biodata), defer(Interview.candidate_summary)
+    ).filter(
         Interview.user_id == current_user.id
     ).order_by(Interview.started_at.desc()).all()
 

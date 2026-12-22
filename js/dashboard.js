@@ -90,6 +90,7 @@ function handleLogout() {
   currentUser = null;
   localStorage.removeItem('hv_token');
   localStorage.removeItem('hv_user');
+  localStorage.removeItem(DASH_CACHE_KEY);
   window.location.href = '/auth';
 }
 
@@ -598,7 +599,6 @@ async function loadPaymentHistory() {
 // Show whatever we already have in localStorage immediately,
 // then refresh once /api/dashboard responds below.
 if (currentUser) populatePersonalInfo(currentUser);
-loadPaymentHistory();
 
 // ────────────────────────────────────────────
 // Shared helper: PUT /api/auth/profile (name and/or photo)
@@ -1191,7 +1191,80 @@ function setDashTab(name) {
   if (saved && bar.querySelector(`[data-tab="${saved}"]`)) setDashTab(saved);
 })();
 
+// Last successful dashboard, kept in this browser so the page fills instantly
+// on the next visit while fresh numbers load behind it.
+const DASH_CACHE_KEY = 'hv_dash_cache';
+let dashLoadSeq = 0;          // ignore an older request that finishes late
+let dashHasData = false;      // something (cached or fresh) is on screen
+let paymentHistoryLoaded = false;
+
+function readDashCache() {
+  try {
+    const c = JSON.parse(localStorage.getItem(DASH_CACHE_KEY) || 'null');
+    return c && currentUser && c.email === currentUser.email ? c.data : null;
+  } catch (e) { return null; }
+}
+
+function writeDashCache(data) {
+  try {
+    // The photo is already stored in hv_user; don't keep a second copy.
+    const user = { ...data.user, profile_picture: null };
+    localStorage.setItem(DASH_CACHE_KEY, JSON.stringify({ email: data.user.email, data: { ...data, user } }));
+  } catch (e) { /* storage full or blocked: the cache is only a convenience */ }
+}
+
+function renderDashboard(data) {
+  // Welcome text
+  document.getElementById('welcomeText').textContent =
+    `Welcome back, ${data.user.name.split(' ')[0]}`;
+
+  if (currentUser) {
+    currentUser.organization = data.user.organization || null;
+    currentUser.account_type = data.user.account_type || 'individual';
+  }
+
+  // Profile widgets (header avatar, mini dropdown, big panel)
+  populatePersonalInfo(data.user);
+
+  // Free trial banner (only while the free trial is what's being used)
+  renderFreeTrialBanner(data.stats);
+  renderOrgBanner(data.user, data.stats);
+
+  // Stats
+  renderStats(data.stats, data.aptitude, data.coding);
+
+  // Recent interviews
+  renderInterviews(data.recent_interviews);
+
+  // Aptitude tests and coding rounds
+  renderRoundSection('aptitude', data.aptitude);
+  renderRoundSection('coding', data.coding);
+  dashHasData = true;
+}
+
 async function loadDashboard() {
+  const seq = ++dashLoadSeq;
+
+  if (!dashHasData) {
+    const cached = readDashCache();
+    if (cached) {
+      try {
+        dashStats = cached.stats;   // display only; dashAccess waits for fresh data
+        renderDashboard({ ...cached, user: { ...cached.user, profile_picture: currentUser.profile_picture } });
+      } catch (e) {
+        localStorage.removeItem(DASH_CACHE_KEY);
+      }
+    }
+  }
+
+  // Say what is happening if the server takes a while (it is waking up).
+  const slowNotice = setTimeout(() => {
+    if (!dashHasData && seq === dashLoadSeq) {
+      document.getElementById('statsGrid').innerHTML =
+        '<div role="status" style="padding:1rem">Starting the server. This can take up to a minute, and your dashboard will appear by itself.</div>';
+    }
+  }, 4000);
+
   try {
     const res = await fetch(`${BACKEND_URL}/api/dashboard`, {
       headers: { 'Authorization': `Bearer ${authToken}` }
@@ -1205,6 +1278,7 @@ async function loadDashboard() {
         // causing an infinite /auth <-> /dashboard redirect loop.
         localStorage.removeItem('hv_token');
         localStorage.removeItem('hv_user');
+        localStorage.removeItem(DASH_CACHE_KEY);
         window.location.href = '/auth';
         return;
       }
@@ -1212,41 +1286,31 @@ async function loadDashboard() {
     }
 
     const data = await res.json();
-
-    // Welcome text
-    document.getElementById('welcomeText').textContent =
-      `Welcome back, ${data.user.name.split(' ')[0]}`;
+    if (seq !== dashLoadSeq) return;
 
     // Keep the quota numbers BEFORE rendering profile widgets — the plan
     // banners read "X of Y interviews left" from dashStats.
     dashStats = data.stats;
     dashAccess = data.stats.access;
-    if (currentUser) {
-      currentUser.organization = data.user.organization || null;
-      currentUser.account_type = data.user.account_type || 'individual';
+    renderDashboard(data);
+    writeDashCache(data);
+
+    // Not needed for first paint, so it no longer competes with the request above.
+    if (!paymentHistoryLoaded) {
+      paymentHistoryLoaded = true;
+      loadPaymentHistory();
     }
-
-    // Profile widgets (header avatar, mini dropdown, big panel)
-    populatePersonalInfo(data.user);
-
-    // Free trial banner (only while the free trial is what's being used)
-    renderFreeTrialBanner(data.stats);
-    renderOrgBanner(data.user, data.stats);
-
-    // Stats
-    renderStats(data.stats, data.aptitude, data.coding);
-
-    // Recent interviews
-    renderInterviews(data.recent_interviews);
-
-    // Aptitude tests and coding rounds
-    renderRoundSection('aptitude', data.aptitude);
-    renderRoundSection('coding', data.coding);
-
   } catch (err) {
     console.error('Dashboard error:', err);
-    document.getElementById('statsGrid').innerHTML =
-      '<div style="color:#f87171;padding:1rem">Could not load dashboard. Is the backend running?</div>';
+    if (seq !== dashLoadSeq) return;
+    if (dashHasData) {
+      showToast("Couldn't refresh. Showing your last saved numbers.", true);
+    } else {
+      document.getElementById('statsGrid').innerHTML =
+        '<div style="padding:1rem">We couldn\'t load your dashboard. <button type="button" onclick="location.reload()">Try again</button></div>';
+    }
+  } finally {
+    clearTimeout(slowNotice);
   }
 }
 

@@ -68,7 +68,7 @@ function _nmTokenMatch(wanted, text) {
   });
 }
 function nameMismatchMessage(name) {
-  return `The name on your account (${name}) does not match the name on your resume. Please use your real name, exactly as on your resume, and upload your own resume. If your account name is wrong, ask your college or contact Intervyx support to correct it.`;
+  return `The name on your account (${name}) does not match the name on your resume. Please use your real name, exactly as on your resume, and upload your own resume. If your account name is wrong, ask your college or contact Intervyx support to correct it. [B]`;
 }
 
 // Interview quota used up — free trial, plan or organization (backend returns 402) — unlike a normal setup
