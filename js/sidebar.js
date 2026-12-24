@@ -32,6 +32,8 @@
       { key: 'aptitude',    label: 'Aptitude Test',  icon: '\u{1F9EE}', href: '/aptitude' },
       { key: 'coding',      label: 'Coding Round',   icon: '\u{1F4BB}', href: '/coding' },
       { key: 'leaderboard', label: 'Leaderboard',    icon: '\u{1F3C6}', href: '/leaderboard' },
+      { key: 'ats',         label: 'ATS Resume Check', icon: '\u{1F3AF}', href: '/ats' },
+      { key: 'builder',     label: 'Resume Builder', icon: '\u{1F4DD}', comingSoon: true },
     ];
   
     var scriptTag = document.currentScript;

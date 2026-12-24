@@ -10,7 +10,7 @@ import logging
 import config
 from models.database import init_db
 from models import executor, job_queue
-from routes import auth, interviews, admin, visits, payments, assistant, questions, aptitude, coding, analytics, leaderboard, org_portal
+from routes import auth, interviews, admin, visits, payments, assistant, questions, aptitude, coding, analytics, leaderboard, org_portal, ats
 
 # ============================================================
 # LOGGING
@@ -95,6 +95,7 @@ app.include_router(aptitude.router, prefix="/api", tags=["Aptitude"])
 app.include_router(coding.router, prefix="/api", tags=["Coding"])
 app.include_router(analytics.router, prefix="/api", tags=["Analytics"])
 app.include_router(leaderboard.router, prefix="/api", tags=["Leaderboard"])
+app.include_router(ats.router, prefix="/api", tags=["ATS"])
 
 @app.get("/")
 async def root():

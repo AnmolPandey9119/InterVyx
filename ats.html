@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('hv-theme');
+        var theme = saved || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+        if (theme === 'dark') document.documentElement.setAttribute('data-theme', 'dark');
+      } catch (e) {}
+    })();
+  </script>
+
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Intervyx — ATS Resume Check</title>
+  <link rel="icon" type="image/x-icon" href="assets/favicon.ico">
+  <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32x32.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="assets/favicon-16x16.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png">
+  <meta name="robots" content="noindex, follow">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/main.css">
+
+  <style>
+    .ats-card { background: var(--hv-surface-1); border: 1px solid var(--hv-hairline); border-radius: 16px; padding: 1.25rem; margin-bottom: 1.25rem; }
+    .ats-card h2 { font-size: 1.05rem; margin: 0 0 0.75rem; color: var(--hv-text-strong); }
+    .ats-card label { display: block; font-weight: 700; margin: 0.9rem 0 0.35rem; color: var(--hv-text-strong); }
+    .ats-card input, .ats-card textarea { width: 100%; box-sizing: border-box; font: inherit; padding: 0.7rem; border-radius: 10px; border: 1px solid var(--hv-hairline); background: var(--hv-surface-3); color: var(--hv-text-strong); }
+    .ats-card button { margin-top: 1rem; padding: 0.8rem 1.6rem; border: 0; border-radius: 10px; background: var(--hv-primary); color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+    .ats-card button:disabled { opacity: 0.6; cursor: wait; }
+    .ats-score { font-size: 3rem; font-weight: 800; color: var(--hv-text-strong); }
+    .ats-muted { color: var(--hv-text-muted); font-size: 0.9rem; }
+    .ats-card ul { padding-left: 1.1rem; line-height: 1.7; }
+    .ats-chip { display: inline-block; padding: 0.2rem 0.65rem; margin: 0 0.35rem 0.35rem 0; border-radius: 999px; border: 1px solid var(--hv-hairline); font-size: 0.85rem; }
+  </style>
+  <meta name="theme-color" content="#0B2A5B">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Intervyx">
+  <link rel="stylesheet" href="css/mobile.css">
+</head>
+<body>
+  <script src="/js/sidebar.js" data-active="ats"></script>
+  <div class="app-container"><main class="main-content"><div class="content-wrapper">
+    <h1>ATS resume check</h1>
+    <p class="ats-muted">See how readable your resume is for screening software and which job keywords it lacks.</p>
+
+    <div class="ats-card">
+      <label for="atsFile">Resume (PDF, DOCX or TXT, up to 5 MB)</label>
+      <input type="file" id="atsFile" accept=".pdf,.docx,.txt">
+      <label for="atsRole">Target role</label>
+      <input type="text" id="atsRole" maxlength="120" placeholder="Software Engineer">
+      <label for="atsJd">Job description (optional, gives a better match)</label>
+      <textarea id="atsJd" rows="5" maxlength="8000"></textarea>
+      <button type="button" id="atsBtn">Check resume</button>
+      <p class="ats-muted" id="atsStatus" role="status"></p>
+    </div>
+
+    <div id="atsResult" aria-live="polite"></div>
+
+    <div class="ats-card">
+      <h2>Coming soon</h2>
+      <p class="ats-muted">Resume Builder: stronger bullet points and project suggestions based on your qualification and skills.</p>
+    </div>
+  </div></main></div>
+
+  <script src="js/config.js"></script>
+  <script src="js/auth.js"></script>
+  <script src="/js/ats.js" defer></script>
+  <script src="js/footer.js"></script>
+</body>
+</html>
