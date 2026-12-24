@@ -738,6 +738,16 @@
 
     /* ── ANIMATIONS ── */
     @keyframes fadeInUp { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: translateY(0); } }
+    .ats-home { display: grid; grid-template-columns: 1.1fr 0.9fr; gap: 3rem; align-items: center; }
+    .ats-home .section-head { text-align: left; margin: 0; }
+    .ats-home ul { margin: 1.25rem 0 1.75rem; padding-left: 1.2rem; line-height: 1.9; color: var(--hv-body); }
+    .ats-sample { padding: 1.75rem; border-radius: 20px; color: var(--hv-body); }
+    .ats-sample b { font-size: 3.2rem; color: var(--hv-ink); }
+    .ats-meter { height: 10px; border-radius: 99px; background: color-mix(in srgb, var(--hv-ink) 12%, transparent); margin: 0.5rem 0 1.25rem; }
+    .ats-meter i { display: block; width: 72%; height: 100%; border-radius: 99px; background: #1B6FC9; }
+    .ats-sample p { margin: 0.5rem 0; }
+    .ats-soon { margin-top: 1.25rem; padding-top: 1rem; border-top: 1px dashed color-mix(in srgb, var(--hv-ink) 25%, transparent); }
+    @media (max-width: 860px) { .ats-home { grid-template-columns: 1fr; gap: 2rem; } }
     .reveal { opacity: 0; transform: perspective(1000px) translateY(34px) rotateX(-10deg); transform-origin: bottom center; transition: opacity 0.8s var(--hv-ease), transform 0.8s var(--hv-ease); }
     .reveal.visible { opacity: 1; transform: perspective(1000px) translateY(0) rotateX(0deg); }
 
@@ -811,6 +821,7 @@
       <span></span><span></span><span></span>
     </button>
     <div class="nav-links" id="navLinks">
+      <a href="#resume-check" onclick="document.getElementById('navLinks').classList.remove('open');document.getElementById('navToggle').classList.remove('open')">Resume check</a>
       <a href="#toolkit" onclick="document.getElementById('navLinks').classList.remove('open');document.getElementById('navToggle').classList.remove('open')">Toolkit</a>
       <a href="#features" onclick="document.getElementById('navLinks').classList.remove('open');document.getElementById('navToggle').classList.remove('open')">AI Interview</a>
       <a href="#government" onclick="document.getElementById('navLinks').classList.remove('open');document.getElementById('navToggle').classList.remove('open')">Govt Exams</a>
@@ -917,6 +928,31 @@
 
   <div class="tape-seam"></div>
   <!-- TOOLKIT -->
+  <section class="section" id="resume-check">
+    <div class="section-inner ats-home">
+      <div class="reveal">
+        <div class="section-head">
+          <div class="section-label">New: ATS resume check</div>
+          <h2 class="section-title">Fix your resume<br>before you apply.</h2>
+        </div>
+        <ul>
+          <li>Get a practice ATS score out of 100</li>
+          <li>See which job keywords your resume is missing</li>
+          <li>Get suggestions based on your qualification and skills</li>
+        </ul>
+        <a href="/ats" class="btn-primary">Check my resume</a>
+      </div>
+      <div class="ats-sample glass reveal">
+        <div>Example result</div>
+        <b>72</b> / 100
+        <div class="ats-meter"><i></i></div>
+        <p>Found: Python, SQL, Git</p>
+        <p>Missing: Docker, REST API</p>
+        <p class="ats-soon">Resume Builder is coming soon.</p>
+      </div>
+    </div>
+  </section>
+
   <section class="section" id="toolkit">
     <div class="section-blob" style="width:460px;height:460px;top:20%;right:-160px;background:radial-gradient(circle, rgba(11,42,91,0.4), transparent 70%);"></div>
     <div class="section-inner">
