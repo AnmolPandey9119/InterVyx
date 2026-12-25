@@ -1,0 +1,38 @@
+name: Refresh Intervyx career catalogue
+on:
+  schedule:
+    # UTC; four times daily, off the top of the hour.
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: intervyx-career-refresh
+  cancel-in-progress: false
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      BACKEND_URL: ${{ vars.CAREER_BACKEND_URL }}
+      REFRESH_TOKEN: ${{ secrets.CAREER_REFRESH_TOKEN }}
+    steps:
+      - name: Request due refresh (protected, persistent server-side budgets)
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "${BACKEND_URL}" || -z "${REFRESH_TOKEN}" ]]; then
+            echo "Configure CAREER_BACKEND_URL and CAREER_REFRESH_TOKEN first."
+            exit 0
+          fi
+          if [[ "${BACKEND_URL}" != https://* || "${#REFRESH_TOKEN}" -lt 32 ]]; then
+            echo "Use an HTTPS backend URL and a 32+ character scheduler secret."
+            exit 1
+          fi
+          # This is a substantive scheduled data-refresh request, not a
+          # keep-alive loop. Calling it again cannot bypass leases or caps.
+          curl --silent --show-error --fail --connect-timeout 40 --max-time 360 \
+            -X POST "${BACKEND_URL%/}/api/career/refresh" \
+            -H "X-Career-Refresh-Token: ${REFRESH_TOKEN}" \
+            -H "Accept: application/json" \
+            --output "${RUNNER_TEMP}/career-refresh.json"
+          cat "${RUNNER_TEMP}/career-refresh.json"

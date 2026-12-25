@@ -6,11 +6,12 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 import logging
+import asyncio
 
 import config
 from models.database import init_db
-from models import executor, job_queue
-from routes import auth, interviews, admin, visits, payments, assistant, questions, aptitude, coding, analytics, leaderboard, org_portal, ats
+from models import executor, job_queue, job_feed
+from routes import auth, interviews, admin, visits, payments, assistant, questions, aptitude, coding, analytics, leaderboard, org_portal, ats, career
 
 # ============================================================
 # LOGGING
@@ -96,6 +97,7 @@ app.include_router(coding.router, prefix="/api", tags=["Coding"])
 app.include_router(analytics.router, prefix="/api", tags=["Analytics"])
 app.include_router(leaderboard.router, prefix="/api", tags=["Leaderboard"])
 app.include_router(ats.router, prefix="/api", tags=["ATS"])
+app.include_router(career.router, prefix="/api", tags=["Career"])
 
 @app.get("/")
 async def root():
@@ -127,10 +129,22 @@ async def health():
 async def startup_event():
     init_db()
     logger.info("Database ready")
+    app.state.career_refresh_task = asyncio.create_task(job_feed.background_loop())
     job_queue.queue.start()      # dispatcher threads for C / C++ / Java Run + Submit
     logger.info("Code job queue started: %s dispatcher(s)", job_queue.queue.dispatchers)
     logger.info(f"Server running at http://localhost:{config.PORT}")
     logger.info(f"API docs at http://localhost:{config.PORT}/docs")
+
+
+@app.on_event("shutdown")
+async def shutdown_career_feed():
+    task = getattr(app.state, "career_refresh_task", None)
+    if task is not None:
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
 
 
 if __name__ == "__main__":

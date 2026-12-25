@@ -1,0 +1,17 @@
+const assert = require('node:assert/strict');
+const {planFor, render} = require('../js/learning-plan.js');
+const scored = gaps => ({overall_score: 5, areas_to_improve: gaps});
+let p = planFor(scored(['Needs more SQL joins practice', 'Weak confidence and clarity', 'An unfamiliar specialised topic']));
+assert.equal(p.status, 'ready');
+assert.deepEqual(p.steps.map(s => s.title), ['Database and SQL', 'Communication and interview delivery', 'Targeted revision']);
+assert.ok(p.steps[0].links.some(l => l.url === 'https://sqlbolt.com/'));
+assert.equal(planFor({overall_score:null,areas_to_improve:['SQL']}).status,'unassessed');
+assert.equal(planFor(scored(['No responses were given during the interview'])).status, 'no_answers');
+assert.equal(planFor(scored([])).status, 'no_gaps');
+assert.equal(planFor(scored(['SQL','SQL'])).steps.length, 1);
+let html=render(scored(['Improve <script>alert(1)</script>']),{role:'C++ Developer & Analyst'});
+assert.ok(!html.includes('<script>'));
+assert.ok(html.includes('&lt;script&gt;'));
+assert.ok(html.includes('/jobs?role=C%2B%2B%20Developer%20%26%20Analyst'));
+assert.ok(!render(scored(['SQL']),{role:'IAS',sector:'government'}).includes('/jobs?role='));
+console.log('Learning plan tests passed');

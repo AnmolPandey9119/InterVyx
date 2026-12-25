@@ -34,7 +34,7 @@ if (!authToken) window.location.href = '/auth';
       return dark ? '#f87171' : '#b91c1c';
     }
 
-    function renderFeedback(feedback) {
+    function renderFeedback(feedback, interview) {
       if (!feedback) return `<div class="feedback-section"><div class="no-qa">No feedback available for this session.</div></div>`;
 
       const recColor = getRecColor(feedback.hiring_recommendation);
@@ -88,6 +88,7 @@ if (!authToken) window.location.href = '/auth';
               <div style="font-size:0.78rem;font-weight:700;color:var(--hv-text-orange);margin-bottom:0.5rem;text-transform:uppercase;letter-spacing:0.5px">🎯 Next Steps</div>
               <div class="next-steps-box">${escapeHtml(feedback.next_steps)}</div>
             </div>` : ''}
+          ${window.IntervyxLearning ? window.IntervyxLearning.render(feedback, {role: interview.role, sector: interview.sector}) : ""}
           ${renderIntegrityReport(feedback.integrity_flags)}
         </div>`;
     }
@@ -253,7 +254,7 @@ if (!authToken) window.location.href = '/auth';
                   <div style="color:var(--hv-text-muted);font-size:0.9rem;line-height:1.6">${i.failure_reason ? escapeHtml(i.failure_reason) : 'This session could not be completed due to a technical issue.'}</div>
                   <div style="color:var(--hv-text-muted);font-size:0.82rem;margin-top:0.75rem">This attempt was not your fault — it has NOT been counted against your interviews.</div>
                 </div>`
-              : `${renderGovInfo(i)}${renderFeedback(i.feedback)}${renderQA(i.questions)}`
+              : `${renderGovInfo(i)}${renderFeedback(i.feedback, i)}${renderQA(i.questions)}`
             }
           </div>
         </div>`).join('')}

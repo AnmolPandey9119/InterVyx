@@ -1195,6 +1195,7 @@ function showFeedbackScreen(feedback) {
         <div style="font-weight:700;color:#F28A4B;margin-bottom:0.5rem">🎯 Next Steps</div>
         <p style="margin:0;color:var(--hv-text-hover);line-height:1.7;font-size:0.9rem">${escapeHtml(feedback.next_steps)}</p>
       </div>
+      ${window.IntervyxLearning ? window.IntervyxLearning.render(feedback, {role: selectedSector === "government" ? "" : getPrivateJobRole(), sector: selectedSector}) : ""}
       ${integritySection}
       <div style="text-align:center;margin-top:2rem;display:flex;gap:1rem;justify-content:center;flex-wrap:wrap">
         <button onclick="window.location.href='dashboard.html'" style="padding:1rem 2rem;background:var(--hv-surface-2);border:1px solid var(--hv-hairline);border-radius:14px;color:var(--hv-text-strong);font-weight:700;font-size:1rem;cursor:pointer;font-family:inherit">📊 Dashboard</button>
