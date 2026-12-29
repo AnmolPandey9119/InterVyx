@@ -14,7 +14,7 @@ import httpx
 # Jooble places its credential in the URL path; never log request URLs.
 logging.getLogger("httpx").setLevel(logging.WARNING)
 logging.getLogger("httpcore").setLevel(logging.WARNING)
-JOOBLE_BASE = "https://in.jooble.org/api/"
+JOOBLE_BASE = "https://jooble.org/api/"
 JOBICY_URL = "https://jobicy.com/api/jobs"
 SOURCE_URLS = {"Jooble": "https://in.jooble.org/", "Jobicy": "https://jobicy.com/"}
 
@@ -173,5 +173,3 @@ def fetch_jobicy(client, filters, cursor=None):
     if not isinstance(next_cursor, str) or len(next_cursor) > 4096:
         next_cursor = None
     return jobs, next_cursor
-
-

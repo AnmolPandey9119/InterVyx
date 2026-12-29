@@ -36,7 +36,7 @@ class ProviderTests(unittest.TestCase):
         self.assertTrue(rows[0]["remote"])
     def test_jooble_fetch(self):
         def handler(r):
-            self.assertEqual(str(r.url),"https://in.jooble.org/api/test-key")
+            self.assertEqual(str(r.url),"https://jooble.org/api/test-key")
             self.assertEqual(r.method,"POST")
             import json
             p=json.loads(r.content)

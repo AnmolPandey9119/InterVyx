@@ -89,7 +89,7 @@ class FeedTests(unittest.TestCase):
         calls=[]
         def handler(request):
             calls.append(request)
-            if request.url.host=="in.jooble.org":
+            if request.url.host=="jooble.org":
                 return httpx.Response(200,json={"jobs":[{"id":1,"title":"Junior Data Analyst","company":"ABC",
                   "location":"Noida","updated":current,"link":"https://in.jooble.org/jdp/1","snippet":"SQL","type":"Full-time"}]})
             self.assertNotIn("Authorization",request.headers)
