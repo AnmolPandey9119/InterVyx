@@ -73,6 +73,17 @@ body.has-app-sidebar .app-container,body.has-app-sidebar .main-content{padding:0
 .jobs-page h2{margin:.83em 0}
 .jobs-page .card h2{margin:0}
 .jobs-page .links{margin:1em 0 0}
+/* Colours follow the platform theme */
+.jobs-page{background:none;color:var(--hv-text-strong);--mute:var(--hv-text-muted);--line:var(--hv-hairline);--card:var(--hv-surface-1);color-scheme:light}
+:root[data-theme="dark"] .jobs-page{color-scheme:dark}
+.jobs-page h1,.jobs-page h2,.jobs-page strong,.jobs-page summary,.jobs-page .links a{color:var(--hv-text-strong)}
+.jobs-page select,.jobs-page button{color:var(--hv-text-strong);background-color:var(--hv-surface-1)}
+.jobs-page button[aria-pressed=true]{background:#ffab73;color:#201008}
+.jobs-page .logo{color:#fff}
+.jobs-page .count,.jobs-page .tag{color:#a4470f}
+.jobs-page .tag.green{color:#166534}.jobs-page .tag.blue{color:#1d4ed8}
+:root[data-theme="dark"] .jobs-page .count,:root[data-theme="dark"] .jobs-page .tag{color:#ffab73}
+:root[data-theme="dark"] .jobs-page .tag.green{color:#86efac}:root[data-theme="dark"] .jobs-page .tag.blue{color:#93c5fd}
 </style>
 </head>
 <body>
