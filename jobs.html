@@ -1,59 +1,83 @@
-<!doctype html>
-<html lang="en"><head><meta charset="utf-8">
-<meta name="robots" content="noindex, follow">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Internships and fresher jobs | Intervyx</title>
-<link rel="icon" href="/assets/jobs-logo.png">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;800&display=swap">
-<style>
-:root{--mute:#b4c0d8;--line:#ffffff1f;--card:#ffffff0f;--blue:#1b6ac9;--orange:#ffab73;color-scheme:dark}
-body{margin:0;min-height:100vh;background:linear-gradient(135deg,#0a2a55,#0d1c3f 60%,#2a2130) fixed;color:#fff;font:16px/1.5 "Plus Jakarta Sans",system-ui,sans-serif}
-nav{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 16px;background:#0a1130}
-.brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:1.25rem}
-.brand img{width:34px;height:34px;object-fit:contain;background:#fff;border-radius:10px;padding:3px}
-main{max-width:1040px;margin:0 auto;padding:24px 16px}
-h1{margin:0;line-height:1.25}p.sub{margin:4px 0 16px;color:var(--mute)}
-input,select,button{box-sizing:border-box;font:inherit;color:#fff;background:#132447;border:1px solid var(--line);border-radius:12px;padding:11px 14px}
-input{width:100%}
-.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.row select{flex:1 1 160px}
-button{cursor:pointer;border-radius:99px;padding:8px 16px}
-button[aria-pressed=true]{background:var(--orange);color:#201008;border-color:var(--orange);font-weight:600}
-#list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr));gap:14px;margin:12px 0}
-.card{display:flex;flex-direction:column;gap:10px;padding:18px;background:var(--card);border:1px solid var(--line);border-radius:16px}
-.card:hover{border-color:var(--orange)}
-.top{display:flex;align-items:center;gap:10px;font-weight:600}
-.logo{display:grid;place-items:center;width:40px;height:40px;border-radius:12px;background:var(--blue);font-weight:800}
-.card h2{font-size:1.02rem;margin:0;line-height:1.4}
-.meta{color:var(--mute);font-size:.9rem}
-.tag{align-self:flex-start;font-size:.8rem;padding:3px 10px;border-radius:99px;background:#ffab7326;color:var(--orange)}
-a.btn{background:var(--blue);color:#fff;text-decoration:none;text-align:center;padding:10px 14px;border-radius:10px;font-weight:600}
-.card a.btn{margin-top:auto}
-#more{display:block;margin:0 auto}
-.links a{display:inline-block;margin:0 8px 8px 0;padding:8px 14px;background:var(--card);border:1px solid var(--line);border-radius:10px;color:#fff;text-decoration:none}
-.note{padding:12px 16px;border-left:4px solid var(--orange);background:var(--card);color:var(--mute)}
-:focus-visible{outline:2px solid var(--orange);outline-offset:2px}
-#list{align-items:start}
-summary{cursor:pointer;font-weight:600}
-details.card{gap:0}details.card summary{display:flex;align-items:center;gap:10px;list-style:none}
-details.card[open]{grid-column:1/-1}
-.count{margin-left:auto;color:var(--orange);font-size:.9rem}
-.job{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;padding:12px 0;border-top:1px solid var(--line);margin-top:12px}
-.job>div{flex:1 1 220px}
-.dir{padding:12px 16px;margin-bottom:8px;background:var(--card);border:1px solid var(--line);border-radius:12px}
-main{max-width:900px}
-h1{font-size:clamp(1.8rem,5vw,2.6rem);text-align:center}p.sub,#status{text-align:center}
-.row{justify-content:center}
-#list{grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr))}
-.card{transition:border-color .15s}
-.tag{margin-left:6px;white-space:nowrap}
-.tag.green{background:#4ade8026;color:#86efac}.tag.blue{background:#60a5fa26;color:#93c5fd}
-.job a.btn{padding:7px 14px;font-size:.9rem}
-.more{margin-top:8px;align-self:center}
-[hidden]{display:none!important}
-.logo{flex:none}.logo img{width:28px;height:28px;object-fit:contain}
-</style></head><body>
-<nav><span class="brand"><img src="/assets/jobs-logo.png" alt="">Intervyx</span><a class="btn" href="/dashboard">Back to dashboard</a></nav>
-<main>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script>
+    try {
+      if ((localStorage.getItem('hv-theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')) === 'dark')
+        document.documentElement.setAttribute('data-theme', 'dark');
+    } catch (e) {}
+  </script>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="robots" content="noindex, follow">
+  <meta name="theme-color" content="#0B2A5B">
+  <title>Recent Jobs — Intervyx</title>
+  <link rel="icon" href="/assets/favicon.ico">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/main.css">
+  <link rel="stylesheet" href="/css/mobile.css">
+  <style>
+.jobs-page{--mute:#b4c0d8;--line:#ffffff1f;--card:#ffffff0f;--blue:#1b6ac9;--orange:#ffab73;color-scheme:dark;color:#fff;font:16px/1.5 "Plus Jakarta Sans",system-ui,sans-serif}
+.jobs-page{min-height:100vh;background:linear-gradient(135deg,#0a2a55,#0d1c3f 60%,#2a2130)}
+.jobs-wrap{max-width:1040px;margin:0 auto;padding:24px 16px}
+.jobs-page h1{margin:0;line-height:1.25}
+.jobs-page p.sub{margin:4px 0 16px;color:var(--mute)}
+.jobs-page input,.jobs-page select,.jobs-page button{box-sizing:border-box;font:inherit;color:#fff;background:#132447;border:1px solid var(--line);border-radius:12px;padding:11px 14px}
+.jobs-page input{width:100%}
+.jobs-page .row{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.jobs-page .row select{flex:1 1 160px}
+.jobs-page button{cursor:pointer;border-radius:99px;padding:8px 16px}
+.jobs-page button[aria-pressed=true]{background:var(--orange);color:#201008;border-color:var(--orange);font-weight:600}
+.jobs-page #list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr));gap:14px;margin:12px 0}
+.jobs-page .card{display:flex;flex-direction:column;gap:10px;padding:18px;background:var(--card);border:1px solid var(--line);border-radius:16px}
+.jobs-page .card:hover{border-color:var(--orange)}
+.jobs-page .top{display:flex;align-items:center;gap:10px;font-weight:600}
+.jobs-page .logo{display:grid;place-items:center;width:40px;height:40px;border-radius:12px;background:var(--blue);font-weight:800}
+.jobs-page .card h2{font-size:1.02rem;margin:0;line-height:1.4}
+.jobs-page .meta{color:var(--mute);font-size:.9rem}
+.jobs-page .tag{align-self:flex-start;font-size:.8rem;padding:3px 10px;border-radius:99px;background:#ffab7326;color:var(--orange)}
+.jobs-page a.btn{background:var(--blue);color:#fff;text-decoration:none;text-align:center;padding:10px 14px;border-radius:10px;font-weight:600}
+.jobs-page .card a.btn{margin-top:auto}
+.jobs-page #more{display:block;margin:0 auto}
+.jobs-page .links a{display:inline-block;margin:0 8px 8px 0;padding:8px 14px;background:var(--card);border:1px solid var(--line);border-radius:10px;color:#fff;text-decoration:none}
+.jobs-page .note{padding:12px 16px;border-left:4px solid var(--orange);background:var(--card);color:var(--mute)}
+.jobs-page :focus-visible{outline:2px solid var(--orange);outline-offset:2px}
+.jobs-page #list{align-items:start}
+.jobs-page summary{cursor:pointer;font-weight:600}
+.jobs-page details.card{gap:0}
+.jobs-page details.card summary{display:flex;align-items:center;gap:10px;list-style:none}
+.jobs-page details.card[open]{grid-column:1/-1}
+.jobs-page .count{margin-left:auto;color:var(--orange);font-size:.9rem}
+.jobs-page .job{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;padding:12px 0;border-top:1px solid var(--line);margin-top:12px}
+.jobs-page .job>div{flex:1 1 220px}
+.jobs-page .dir{padding:12px 16px;margin-bottom:8px;background:var(--card);border:1px solid var(--line);border-radius:12px}
+.jobs-wrap{max-width:900px}
+.jobs-page h1{font-size:clamp(1.8rem,5vw,2.6rem);text-align:center}
+.jobs-page p.sub,.jobs-page #status{text-align:center}
+.jobs-page .row{justify-content:center}
+.jobs-page #list{grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr))}
+.jobs-page .card{transition:border-color .15s}
+.jobs-page .tag{margin-left:6px;white-space:nowrap}
+.jobs-page .tag.green{background:#4ade8026;color:#86efac}
+.jobs-page .tag.blue{background:#60a5fa26;color:#93c5fd}
+.jobs-page .job a.btn{padding:7px 14px;font-size:.9rem}
+.jobs-page .more{margin-top:8px;align-self:center}
+.jobs-page [hidden]{display:none!important}
+.jobs-page .logo{flex:none}
+.jobs-page .logo img{width:28px;height:28px;object-fit:contain}
+.jobs-wrap{margin:0 auto;padding:24px 16px}
+.jobs-page h1,.jobs-page h2,.jobs-page strong,.jobs-page summary{color:#fff}
+body.has-app-sidebar .app-container,body.has-app-sidebar .main-content{padding:0;max-width:none}
+.jobs-page p{margin:1em 0}
+.jobs-page p.sub{margin:4px 0 16px}
+.jobs-page h2{margin:.83em 0}
+.jobs-page .card h2{margin:0}
+.jobs-page .links{margin:1em 0 0}
+</style>
+</head>
+<body>
+  <script src="/js/sidebar.js" data-active="jobs"></script>
+  <div class="app-container"><main class="main-content"><div class="jobs-page"><div class="jobs-wrap">
 <h1>Find your first job</h1>
 <p class="sub">Internships, fresher and experienced openings in India</p>
 <div class="row" id="tabs">
@@ -76,6 +100,10 @@ h1{font-size:clamp(1.8rem,5vw,2.6rem);text-align:center}p.sub,#status{text-align
 <details class="dir"><summary>Mid-size and other tech companies</summary><p class="links"><a href="https://www.zoho.com/careers" target="_blank" rel="noopener">Zoho</a><a href="https://zerodha.com/careers" target="_blank" rel="noopener">Zerodha</a><a href="https://www.browserstack.com/careers" target="_blank" rel="noopener">BrowserStack</a><a href="https://www.postman.com/company/careers" target="_blank" rel="noopener">Postman</a><a href="https://www.chargebee.com/careers" target="_blank" rel="noopener">Chargebee</a><a href="https://careers.mphasis.com" target="_blank" rel="noopener">Mphasis</a><a href="https://www.coforge.com/careers" target="_blank" rel="noopener">Coforge</a><a href="https://hexaware.com/careers" target="_blank" rel="noopener">Hexaware</a><a href="https://www.zensar.com/careers" target="_blank" rel="noopener">Zensar</a><a href="https://www.kpit.com/careers" target="_blank" rel="noopener">KPIT</a><a href="https://www.cyient.com/careers" target="_blank" rel="noopener">Cyient</a><a href="https://www.birlasoft.com/careers" target="_blank" rel="noopener">Birlasoft</a><a href="https://www.virtusa.com/careers" target="_blank" rel="noopener">Virtusa</a><a href="https://www.nagarro.com/en/careers" target="_blank" rel="noopener">Nagarro</a><a href="https://newgensoft.com/company/careers" target="_blank" rel="noopener">Newgen</a><a href="https://www.persistent.com/careers" target="_blank" rel="noopener">Persistent</a><a href="https://www.tataelxsi.com/careers" target="_blank" rel="noopener">Tata&nbsp;Elxsi</a><a href="https://www.happiestminds.com/careers" target="_blank" rel="noopener">Happiest&nbsp;Minds</a><a href="https://www.sonata-software.com/careers" target="_blank" rel="noopener">Sonata&nbsp;Software</a></p></details>
 <details class="dir"><summary>Startups and product companies we track</summary><p class="links"><a href="https://boards.greenhouse.io/razorpaysoftwareprivatelimited" target="_blank" rel="noopener">Razorpay</a><a href="https://boards.greenhouse.io/inmobi" target="_blank" rel="noopener">InMobi</a><a href="https://boards.greenhouse.io/rubrik" target="_blank" rel="noopener">Rubrik</a><a href="https://boards.greenhouse.io/okta" target="_blank" rel="noopener">Okta</a><a href="https://boards.greenhouse.io/zscaler" target="_blank" rel="noopener">Zscaler</a><a href="https://jobs.lever.co/meesho" target="_blank" rel="noopener">Meesho</a><a href="https://jobs.lever.co/cred" target="_blank" rel="noopener">CRED</a><a href="https://jobs.lever.co/paytm" target="_blank" rel="noopener">Paytm</a><a href="https://jobs.ashbyhq.com/atlan" target="_blank" rel="noopener">Atlan</a><a href="https://boards.greenhouse.io/netskope" target="_blank" rel="noopener">Netskope</a><a href="https://boards.greenhouse.io/highradius" target="_blank" rel="noopener">HighRadius</a><a href="https://boards.greenhouse.io/twilio" target="_blank" rel="noopener">Twilio</a><a href="https://boards.greenhouse.io/purestorage" target="_blank" rel="noopener">Pure Storage</a><a href="https://jobs.lever.co/zeta" target="_blank" rel="noopener">Zeta</a><a href="https://jobs.lever.co/mindtickle" target="_blank" rel="noopener">Mindtickle</a><a href="https://jobs.lever.co/fampay" target="_blank" rel="noopener">FamPay</a><a href="https://jobs.ashbyhq.com/sarvam" target="_blank" rel="noopener">Sarvam AI</a><a href="https://careers.smartrecruiters.com/Swiggy" target="_blank" rel="noopener">Swiggy</a><a href="https://careers.smartrecruiters.com/Freshworks" target="_blank" rel="noopener">Freshworks</a><a href="https://boards.greenhouse.io/mongodb" target="_blank" rel="noopener">MongoDB</a><a href="https://boards.greenhouse.io/databricks" target="_blank" rel="noopener">Databricks</a><a href="https://boards.greenhouse.io/cloudflare" target="_blank" rel="noopener">Cloudflare</a><a href="https://boards.greenhouse.io/stripe" target="_blank" rel="noopener">Stripe</a><a href="https://boards.greenhouse.io/elastic" target="_blank" rel="noopener">Elastic</a><a href="https://boards.greenhouse.io/gitlab" target="_blank" rel="noopener">GitLab</a><a href="https://boards.greenhouse.io/coinbase" target="_blank" rel="noopener">Coinbase</a><a href="https://boards.greenhouse.io/airbnb" target="_blank" rel="noopener">Airbnb</a><a href="https://boards.greenhouse.io/samsara" target="_blank" rel="noopener">Samsara</a><a href="https://boards.greenhouse.io/groww" target="_blank" rel="noopener">Groww</a><a href="https://careers.smartrecruiters.com/Visa" target="_blank" rel="noopener">Visa</a><a href="https://careers.smartrecruiters.com/ServiceNow" target="_blank" rel="noopener">ServiceNow</a><a href="https://careers.smartrecruiters.com/BoschGroup" target="_blank" rel="noopener">Bosch</a><a href="https://careers.smartrecruiters.com/WesternDigital" target="_blank" rel="noopener">Western Digital</a></p></details>
 <p class="note">Never pay anyone for a job or interview.</p>
-</main>
-<script src="/js/config.js"></script>
-<script src="/js/jobs.js"></script></body></html>
+</div></div></main></div>
+  <script src="/js/config.js"></script>
+  <script src="/js/auth.js"></script>
+  <script src="/js/jobs.js" defer></script>
+  <script src="/js/footer.js"></script>
+</body>
+</html>
