@@ -1,122 +1,132 @@
-/* Intervyx — shared, automatically refreshed Jooble/Jobicy catalogue.
-   Every student search/poll is a read of Intervyx's cache, never a vendor call. */
-(function () {
-  'use strict';
-  if (!authToken) { window.location.href='/auth'; return; }
-  const $ = id => document.getElementById(id);
-  const status = $('jobsStatus'), results = $('jobsResults');
-  const sourceStatus = $('jobsSourceStatus');
-  const headers = { Authorization: `Bearer ${authToken}` };
-  const esc = s => String(s ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const sources = { Jooble: 'https://in.jooble.org/', Jobicy: 'https://jobicy.com/' };
-  let activeFilters = null, busy = false;
-  function safeUrl(value, provider) {
-    try {
-      const url = new URL(value), domain = provider === 'Jooble' ? 'jooble.org' : provider === 'Jobicy' ? 'jobicy.com' : null;
-      if (!domain || url.protocol !== 'https:' || url.username || url.password) return null;
-      return url.hostname===domain || url.hostname.endsWith('.'+domain) ? url.href : null;
-    } catch (_) { return null; }
-  }
-  function formatDate(value, time=false) {
-    const date = new Date(value);
-    if (!value || !Number.isFinite(date.getTime())) return 'Not yet synced';
-    if (time) return date.toLocaleString('en-IN', {day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
-    return date.toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'});
-  }
-  function render(jobs) {
-    results.innerHTML = jobs.map(job=>{
-      const url=safeUrl(job.apply_url,job.source);
-      if (!url) return '';
-      const dateLabel=job.date_kind==='updated'?'Updated':'Posted';
-      const type=job.contract_time ? esc(job.contract_time.replaceAll('_',' ')) : '';
-      return `<article class="career-job">
-        <div class="career-job-meta"><span>${esc(job.remote?'Remote · '+(job.location||'Eligibility not specified'):job.location||'Location not specified')}</span>
-          <span>${dateLabel} ${esc(formatDate(job.date_at))}</span></div>
-        <h3>${esc(job.title)}</h3><p>${esc(job.company||'Company not specified')}</p>
-        ${type?`<span class="career-tag">${type}</span>`:''}
-        ${job.level?`<span class="career-tag">${esc(job.level)}</span>`:''}
-        <p class="career-provider">Source: <a class="career-link" href="${sources[job.source]}" target="_blank" rel="noopener noreferrer">${esc(job.source)}</a>
-        <span> · Feed synced ${esc(formatDate(job.feed_checked_at,true))}</span></p>
-        <a class="career-apply" href="${esc(url)}" target="_blank" rel="noopener noreferrer">View &amp; apply on ${esc(job.source)} ↗</a>
-      </article>`;
-    }).join('');
-  }
-  function renderSources(states) {
-    if (!Array.isArray(states)) {sourceStatus.textContent='';return;}
-    sourceStatus.textContent = states.map(item=>{
-      const source=String(item.source||'');
-      if (!sources[source]) return '';
-      if (item.state==='disabled') return source+': not enabled';
-      if (!item.available) return source+': '+(item.state==='stale'?'last feed older than 24 hours; waiting for refresh':'awaiting a successful refresh');
-      const suffix=item.state==='ok'?'':item.state==='refreshing'?' (refresh running)':' (last refresh delayed; showing previous snapshot)';
-      return source+': synced '+formatDate(item.checked_at,true)+suffix;
-    }).filter(Boolean).join('  •  ');
-  }
-  function selectedFilters() {
-    const role=$('jobRole').value.trim();
-    if (role && role.length<2) {status.textContent='Enter at least two characters, or leave the role empty.';return null;}
-    return new URLSearchParams({role, location:$('jobLocation').value.trim(),category:$('jobType').value,
-      days:$('jobDays').value,sort:$('jobSort').value,source:$('jobSource').value});
-  }
-  async function suggest() {
-    const roleFromReport=new URLSearchParams(location.search).get('role');
-    if(roleFromReport) {
-      $('jobRole').value=roleFromReport.slice(0,120);
-      $('roleSuggestion').textContent='Suggested from your interview report. Edit if needed.';
-      return;
+/* Intervyx — Recent Jobs.
+   Shows the listings collected by the Intervyx-jobs updater (jobs.json). */
+   (function () {
+    'use strict';
+    if (!authToken) { window.location.href = '/auth'; return; }
+  
+    // Change this one line if the jobs repository is renamed or moved.
+    const JOBS_URL = 'https://raw.githubusercontent.com/AnmolPandey9119/Intervyx-jobs/main/jobs.json';
+  
+    const SITES={"Razorpay":"razorpay.com","InMobi":"inmobi.com","Rubrik":"rubrik.com","Okta":"okta.com","Zscaler":"zscaler.com","Meesho":"meesho.com","CRED":"cred.club","Paytm":"paytm.com","Atlan":"atlan.com","Netskope":"netskope.com","HighRadius":"highradius.com","Twilio":"twilio.com","Pure Storage":"purestorage.com","Zeta":"zeta.tech","Mindtickle":"mindtickle.com","FamPay":"fampay.in","Sarvam AI":"sarvam.ai","Swiggy":"swiggy.com","Freshworks":"freshworks.com","MongoDB":"mongodb.com","Databricks":"databricks.com","Cloudflare":"cloudflare.com","Stripe":"stripe.com","Elastic":"elastic.co","GitLab":"gitlab.com","Coinbase":"coinbase.com","Airbnb":"airbnb.com","Samsara":"samsara.com","Groww":"groww.in","Visa":"visa.com","ServiceNow":"servicenow.com","Bosch":"bosch.com","Western Digital":"westerndigital.com","TCS":"tcs.com","Infosys":"infosys.com","HCLTech":"hcltech.com","Tech Mahindra":"techmahindra.com","Accenture":"accenture.com","Cognizant":"cognizant.com","Wipro":"wipro.com","LTIMindtree":"ltm.com","Google":"google.com","Microsoft":"microsoft.com","Amazon":"amazon.com","Apple":"apple.com"};
+  
+    const HELP = {
+      '': 'Every listed job, including ones that may need experience. Senior and manager roles are not listed.',
+      Internship: 'Roles with Intern or Internship in the title.',
+      Fresher: 'Roles that ask for no prior experience, or are titled Fresher, Trainee, Graduate, Apprentice or similar.',
+      Experienced: 'Roles that ask for at least 1 year of experience.',
+      'Not stated': 'No experience requirement found. Read the job description to see if freshers can apply.'
+    };
+    const FILTERS = { jobCompany: 'company', jobCategory: 'category', jobCity: 'city' };
+    const $ = id => document.getElementById(id);
+    let jobs = [], level = '', updated = '';
+  
+    const clean = t => String(t).replace(/^IN_[A-Z0-9]+_/, '').replace(/\s*_\s*/g, ' - ').trim();
+  
+    // All feed text goes in through textContent, so it is never parsed as HTML.
+    function el(tag, cls, text) {
+      const node = document.createElement(tag);
+      if (cls) node.className = cls;
+      if (text) node.textContent = text;
+      return node;
     }
-    try {
-      const res=await fetch(`${BACKEND_URL}/api/career/suggestion`,{headers});
-      if ([401,403].includes(res.status)) {location.href='/auth';return;}
-      if(!res.ok) throw new Error();
-      const body=await res.json();
-      if(body.role && !$('jobRole').value.trim()) {
-        $('jobRole').value=String(body.role).slice(0,120);
-        $('roleSuggestion').textContent='Suggested from your latest completed private-sector interview. You can change it.';
-      } else $('roleSuggestion').textContent='Choose a target role or browse recent openings.';
-    } catch (_) { $('roleSuggestion').textContent='Choose a target role or browse recent openings.'; }
-  }
-  async function runSearch(filters,automatic=false) {
-    if (busy || !filters) return;
-    busy=true; $('searchJobs').disabled=true;
-    if (!automatic) {results.innerHTML=''; $('jobsAttribution').hidden=true; status.textContent='Checking the shared job catalogue…';}
-    try {
-      const res=await fetch(`${BACKEND_URL}/api/career/jobs?${filters}`,{headers,cache:'no-store'});
-      if([401,403].includes(res.status)) {location.href='/auth';return;}
-      if(!res.ok) throw new Error(res.status===429?'Too many searches. Please wait and try again.':'Job catalogue unavailable. Try later.');
-      const body=await res.json();
-      renderSources(body.sources);
-      if (body.status!=='ok') {
-        results.innerHTML=''; $('jobsAttribution').hidden=true;
-        status.textContent = body.status==='not_configured'?'The selected source is not activated. Try another source or an official career portal.':
-          body.status==='storage_unavailable'?'The job catalogue is temporarily unavailable. Official career portals remain available.':
-          'The automated job catalogue is awaiting its first successful or next fresh sync. This page checks again automatically.';
-        return;
+    function link(url) {
+      const a = el('a', 'career-apply', 'View & apply ↗');
+      a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer';
+      return a;
+    }
+    function row(job) {
+      const item = el('div', 'jobs-row'), info = el('div');
+      const meta = el('div', 'career-job-meta');
+      const label = job.level === 'Not stated' ? 'Experience not stated'
+        : job.level === 'Experienced' && job.years ? job.years + '+ years' : job.level;
+      meta.append(el('span', '', job.location || 'Location not specified'), el('span', 'career-tag', label));
+      info.append(el('strong', '', clean(job.title)), meta);
+      item.append(info, link(job.url));
+      return item;
+    }
+    function logo(name) {
+      const box = el('span', 'jobs-logo', name.charAt(0));
+      if (SITES[name]) {
+        const img = el('img');
+        img.alt = '';
+        img.onload = () => { box.textContent = ''; box.classList.add('has-img'); box.append(img); };
+        img.src = 'https://www.google.com/s2/favicons?sz=64&domain=' + SITES[name];
       }
-      const jobs=Array.isArray(body.jobs)?body.jobs.filter(j=>j&&safeUrl(j.apply_url,j.source)):[];
-      $('jobsAttribution').hidden=false;
-      render(jobs);
-      status.textContent=jobs.length?`${jobs.length} recent matching opportunities from the shared catalogue.`:
-        'No matching openings in the current catalogue. Try a broader role, source, city or date range; these feeds are not exhaustive.';
-    } catch(err) {
-      results.innerHTML=''; $('jobsAttribution').hidden=true; sourceStatus.textContent='';
-      status.textContent=err.message||'Job search is unavailable. Official portals remain available.';
-    } finally {busy=false;$('searchJobs').disabled=false;}
-  }
-  $('jobsForm').addEventListener('submit',event=>{
-    event.preventDefault();
-    if(busy) return;
-    const filters=selectedFilters();
-    if(filters) {activeFilters=filters;return runSearch(activeFilters);}
-  });
-  // First view automatically uses the suggested role. Form edits are not
-  // silently submitted on subsequent polls; refresh the last submitted query.
-  (async()=>{
-    await suggest();
-    if(!activeFilters) activeFilters=selectedFilters();
-    await runSearch(activeFilters);
+      return box;
+    }
+    function group(name, list) {
+      const card = el('details', 'career-job jobs-company'), summary = el('summary');
+      summary.append(logo(name), el('strong', '', name),
+        el('span', 'jobs-count', list.length + (list.length > 1 ? ' jobs' : ' job')));
+      card.append(summary);
+      // Rows are built only when a company is first opened.
+      const more = el('button', 'jobs-more', 'Show 10 more');
+      more.type = 'button';
+      let shown = 0;
+      const add = () => {
+        more.before(...list.slice(shown, shown + 10).map(row));
+        shown += 10;
+        more.hidden = shown >= list.length;
+      };
+      const fill = () => { if (!shown) { card.append(more); add(); } };
+      more.addEventListener('click', add);
+      card.addEventListener('toggle', fill);
+      if ($('jobCompany').value) { fill(); card.open = true; }
+      return card;
+    }
+    function matches() {
+      const words = $('jobRole').value.toLowerCase().split(/\s+/).filter(Boolean);
+      return jobs.filter(job =>
+        (!level || job.level === level) &&
+        Object.entries(FILTERS).every(([id, key]) => !$(id).value || job[key] === $(id).value) &&
+        words.every(w => clean(job.title).toLowerCase().includes(w)));
+    }
+    function show() {
+      $('jobsHelp').textContent = HELP[level] + ' Always check eligibility before applying.';
+      const found = matches(), groups = new Map();
+      found.forEach(job => {
+        if (!groups.has(job.company)) groups.set(job.company, []);
+        groups.get(job.company).push(job);
+      });
+      const names = [...groups.keys()].sort((a, b) => groups.get(b).length - groups.get(a).length);
+      $('jobsResults').replaceChildren(...names.map(n => group(n, groups.get(n))));
+      $('jobsStatus').textContent = found.length
+        ? found.length + ' openings at ' + names.length + ' companies' + updated
+        : 'No openings match. Try another filter.';
+    }
+  
+    $('jobTabs').addEventListener('click', event => {
+      const button = event.target.closest('button');
+      if (!button) return;
+      level = button.dataset.level;
+      [...$('jobTabs').children].forEach(b => b.setAttribute('aria-pressed', String(b === button)));
+      show();
+    });
+    Object.keys(FILTERS).forEach(id => $(id).addEventListener('change', show));
+    $('jobRole').addEventListener('input', show);
+  
+    async function load() {
+      try {
+        const res = await fetch(JOBS_URL, { cache: 'no-cache' });
+        if (!res.ok) throw new Error();
+        const body = await res.json();
+        jobs = body.jobs.filter(j => j && j.company && j.title && String(j.url).startsWith('https://'));
+        const date = new Date(body.updated);
+        if (Number.isFinite(date.getTime())) {
+          updated = ' · updated ' + date.toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+        }
+        Object.entries(FILTERS).forEach(([id, key]) =>
+          [...new Set(jobs.map(j => j[key]).filter(Boolean))].sort().forEach(v => $(id).add(new Option(v, v))));
+        // An interview report can link here with ?role=. Use it only if it finds something.
+        const role = new URLSearchParams(location.search).get('role');
+        if (role) {
+          $('jobRole').value = role.slice(0, 120);
+          if (!matches().length) $('jobRole').value = '';
+        }
+        show();
+      } catch (_) {
+        $('jobsStatus').textContent = 'Jobs could not load. Please refresh later, or use the career pages below.';
+      }
+    }
+    load();
   })();
-  window.setInterval(()=>{
-    if(!document.hidden && activeFilters) runSearch(activeFilters,true);
-  },180000); // cache-only every 3 minutes while the tab is visible
-})();
