@@ -13,6 +13,7 @@ const path = require('path');
 
 const backendUrl = process.env.BACKEND_URL;
 const adminSlug = process.env.ADMIN_SLUG;
+const jobsUrl = process.env.JOBS_URL || '';
 
 if (!backendUrl) {
   console.error('ERROR: BACKEND_URL environment variable is not set.');
@@ -34,7 +35,10 @@ const templatePath = path.join(__dirname, 'js', 'config.template.js');
 const outputPath = path.join(__dirname, 'js', 'config.js');
 
 const template = fs.readFileSync(templatePath, 'utf8');
-const output = template.replaceAll('__BACKEND_URL__', backendUrl);
+const output = template
+  .replaceAll('__BACKEND_URL__', backendUrl)
+  .replaceAll('__JOBS_URL__', jobsUrl);
+if (!jobsUrl) console.warn('WARNING: JOBS_URL is not set, so the Recent Jobs page will show no jobs.');
 
 fs.writeFileSync(outputPath, output, 'utf8');
 console.log(`Generated js/config.js with BACKEND_URL=${backendUrl}`);

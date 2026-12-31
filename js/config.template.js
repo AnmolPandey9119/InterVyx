@@ -6,6 +6,7 @@
 // ════════════════════════════════════════════════
 
 const BACKEND_URL = '__BACKEND_URL__';
+const JOBS_URL = '__JOBS_URL__';
 const INTERVIEWER_NAME = 'Arjun';
 
 // Auth token (localStorage से आएगा, यहाँ सिर्फ़ initialize)

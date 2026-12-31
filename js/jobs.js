@@ -1,8 +1,6 @@
 /* Intervyx Recent Jobs: same script as the Intervyx-jobs page. */
 (function () {
   if (!authToken) { window.location.href = "/auth"; return; }
-  // Published by the Intervyx-jobs repository through GitHub Pages.
-  const JOBS_URL = "https://tprateek7985.github.io/Intervyx-jobs/jobs.json";
   const $=id=>document.getElementById(id),keys=["company","category","city"];
   let jobs=[],level="",checked="";
   const clean=t=>t.replace(/^IN_[A-Z0-9]+_/,"").replace(/\s*_\s*/g," - ").trim();
