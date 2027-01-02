@@ -17,7 +17,7 @@
   <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32x32.png">
   <link rel="icon" type="image/png" sizes="16x16" href="assets/favicon-16x16.png">
   <link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png">
-  <meta name="description" content="One dashboard for the whole placement process: AI mock interviews, coding rounds, aptitude tests, a question bank, analytics and a dedicated UPSC/SSC/Banking government-exam track — built for Indian job seekers.">
+  <meta name="description" content="AI mock interviews, ATS resume check, personalised learning plans, recent job search, coding and aptitude practice for Indian job seekers.">
   <meta name="keywords" content="mock interview, AI interview practice, interview preparation India, coding round practice, aptitude test practice, UPSC interview practice, SSC interview prep, government exam preparation, job interview simulator, AI interviewer, resume based interview questions, Hinglish interview practice, placement interview prep">
   <meta name="robots" content="index, follow">
   <meta name="author" content="Anmol Pandey">
@@ -738,6 +738,14 @@
 
     /* ── ANIMATIONS ── */
     @keyframes fadeInUp { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: translateY(0); } }
+    .path { list-style: none; counter-reset: p; display: grid; grid-template-columns: repeat(4, 1fr); gap: 1.25rem; margin: 2.5rem 0 0; padding: 0; color: var(--hv-body); }
+    .path li { counter-increment: p; display: flex; flex-direction: column; gap: .7rem; padding: 1.5rem; border-radius: 20px; border-top: 4px solid var(--hv-orange); }
+    .path li::before { content: counter(p); font-size: 2.6rem; font-weight: 800; line-height: 1; color: var(--hv-ink); }
+    .path h3 { color: var(--hv-ink); font-size: 1.1rem; margin: 0; }
+    .path p { margin: 0; line-height: 1.6; }
+    .path a { margin-top: auto; color: var(--hv-ink); font-weight: 700; text-decoration: underline; }
+    @media (max-width: 960px) { .path { grid-template-columns: 1fr 1fr; } }
+    @media (max-width: 560px) { .path { grid-template-columns: 1fr; } }
     .ats-home { display: grid; grid-template-columns: 1.1fr 0.9fr; gap: 3rem; align-items: center; }
     .ats-home .section-head { text-align: left; margin: 0; }
     .ats-home ul { margin: 1.25rem 0 1.75rem; padding-left: 1.2rem; line-height: 1.9; color: var(--hv-body); }
@@ -850,16 +858,16 @@
           <span class="accent">Not just the interview.</span>
         </h1>
         <p class="hero-sub">
-          Meet Arjun, your AI interviewer who reads your resume and cross-questions you like a real recruiter — then keep going with a full coding round, timed aptitude tests, a growing question bank, and a dedicated track for UPSC, SSC, Banking and other government exams. One login, every round, honest feedback on all of it.
+          <strong>Search recent job openings, then get ready for them.</strong> Meet Arjun, your AI interviewer who reads your resume and cross-questions you like a real recruiter. Before you face him, check your resume’s ATS score. After, follow a learning plan built from your feedback, sharpen your coding and aptitude, and prepare for government exams. One login, the whole journey.
         </p>
         <div class="hero-actions">
           <a href="#" onclick="goToAuth('signupPage');return false;" class="btn-primary">Start free — no card</a>
-          <a href="#toolkit" class="btn-secondary">See everything inside</a>
+          <a href="#journey" class="btn-secondary">See your path</a>
         </div>
         <div class="hero-stats">
           <div class="stat glass">
-            <div class="stat-num">7</div>
-            <div class="stat-label">Practice tools, one dashboard</div>
+            <div class="stat-num">11</div>
+            <div class="stat-label">Practice and career tools, one dashboard</div>
           </div>
           <div class="stat glass">
             <div class="stat-num">35+</div>
@@ -908,6 +916,22 @@
     </div>
   </section>
 
+  <!-- JOURNEY -->
+  <section class="section" id="journey">
+    <div class="section-inner">
+      <div class="section-head reveal">
+        <h2 class="section-title">Resume to job search, one clear path.</h2>
+        <p class="section-sub">Four steps that lead into each other. Start at whichever one you need today.</p>
+      </div>
+      <ol class="path">
+        <li class="glass reveal"><h3>Check your resume</h3><p>Get a practice ATS score out of 100 and see which job keywords are missing.</p><a href="/ats">Check my resume</a></li>
+        <li class="glass reveal"><h3>Practise the interview</h3><p>Answer Arjun by voice or text, based on your resume and the job description.</p><a href="#features">How interviews work</a></li>
+        <li class="glass reveal"><h3>Follow your learning plan</h3><p>Your feedback becomes topics to study, tasks to practise and curated free or external resources.</p><a href="#toolkit">See the tools</a></li>
+        <li class="glass reveal"><h3>Search recent jobs</h3><p>Find recent openings for your role and location, then apply on the listing site.</p><a href="/jobs">Browse jobs</a></li>
+      </ol>
+    </div>
+  </section>
+
   <!-- PILLARS (logo tagline) -->
   <section class="pillars">
     <div class="pillars-row">
@@ -932,7 +956,7 @@
     <div class="section-inner ats-home">
       <div class="reveal">
         <div class="section-head">
-          <div class="section-label">New: ATS resume check</div>
+          <div class="section-label">ATS resume check</div>
           <h2 class="section-title">Fix your resume<br>before you apply.</h2>
         </div>
         <ul>
@@ -957,16 +981,22 @@
     <div class="section-blob" style="width:460px;height:460px;top:20%;right:-160px;background:radial-gradient(circle, rgba(11,42,91,0.4), transparent 70%);"></div>
     <div class="section-inner">
       <div class="section-head reveal">
-        <div class="section-label">Beyond the interview</div>
+        <div class="section-label">Your dashboard</div>
         <h2 class="section-title">One dashboard.<br>Every round covered.</h2>
-        <p class="section-sub">The AI video interview is just where it starts. Your Intervyx dashboard also has these — no extra sign-up, no extra app.</p>
+        <p class="section-sub">Find an opening, fix your resume, clear each round, then close your gaps. It’s all in your Intervyx dashboard — no extra sign-up, no extra app.</p>
       </div>
       <div class="toolkit-grid">
         <div class="toolkit-tile glass reveal">
           <span class="toolkit-tag">IN YOUR DASHBOARD</span>
-          <div class="toolkit-icon">💻</div>
-          <div class="toolkit-title">Coding Round</div>
-          <div class="toolkit-desc">Pick a topic, difficulty and 1–8 problems in C++, Java, Python or JavaScript. Run your code against sample cases, then submit to grade against hidden test cases — a real in-browser editor, timed per problem.</div>
+          <div class="toolkit-icon">💼</div>
+          <div class="toolkit-title">Recent Jobs</div>
+          <div class="toolkit-desc">Search recent listings by role and location. You apply on the listing or employer site.</div>
+        </div>
+        <div class="toolkit-tile glass reveal">
+          <span class="toolkit-tag">IN YOUR DASHBOARD</span>
+          <div class="toolkit-icon">🎯</div>
+          <div class="toolkit-title">ATS Resume Check</div>
+          <div class="toolkit-desc">A practice score out of 100, missing keywords and suggestions based on your qualification and skills.</div>
         </div>
         <div class="toolkit-tile glass reveal">
           <span class="toolkit-tag">IN YOUR DASHBOARD</span>
@@ -976,15 +1006,33 @@
         </div>
         <div class="toolkit-tile glass reveal">
           <span class="toolkit-tag">IN YOUR DASHBOARD</span>
-          <div class="toolkit-icon">📚</div>
-          <div class="toolkit-title">Question Bank</div>
-          <div class="toolkit-desc">Browse and practice real Aptitude, Coding, and Interview questions by topic and difficulty — no signup walls or random PDFs, just open a question and go.</div>
+          <div class="toolkit-icon">💻</div>
+          <div class="toolkit-title">Coding Round</div>
+          <div class="toolkit-desc">Pick a topic, difficulty and 1–8 problems in C++, Java, Python or JavaScript. Run your code against sample cases, then submit to grade against hidden test cases — a real in-browser editor, timed per problem.</div>
         </div>
         <div class="toolkit-tile glass reveal">
           <span class="toolkit-tag">IN YOUR DASHBOARD</span>
-          <div class="toolkit-icon">🏆</div>
-          <div class="toolkit-title">Leaderboard</div>
-          <div class="toolkit-desc">Ranked by your Intervyx Score — a blend of your Interview, Aptitude and Coding performance. See where you stand all-time, this month, or this week.</div>
+          <div class="toolkit-icon">🎙️</div>
+          <div class="toolkit-title">Interview Round</div>
+          <div class="toolkit-desc">Face Arjun in a Technical, HR or Mixed round. He asks from your resume and the job description, follows up on your answers by voice or text, in English or Hinglish, and gives you scored feedback.</div>
+        </div>
+        <div class="toolkit-tile glass reveal">
+          <span class="toolkit-tag">IN YOUR DASHBOARD</span>
+          <div class="toolkit-icon">🕘</div>
+          <div class="toolkit-title">My Reports</div>
+          <div class="toolkit-desc">Every interview, aptitude attempt and coding round — full transcripts, question-by-question review, and feedback, saved and revisit-able anytime.</div>
+        </div>
+        <div class="toolkit-tile glass reveal">
+          <span class="toolkit-tag">IN YOUR DASHBOARD</span>
+          <div class="toolkit-icon">🧭</div>
+          <div class="toolkit-title">Learning Plan</div>
+          <div class="toolkit-desc">Built from your interview feedback: what to study, what to practise and where to learn it.</div>
+        </div>
+        <div class="toolkit-tile glass reveal">
+          <span class="toolkit-tag">IN YOUR DASHBOARD</span>
+          <div class="toolkit-icon">📚</div>
+          <div class="toolkit-title">Question Bank</div>
+          <div class="toolkit-desc">Browse and practice real Aptitude, Coding, and Interview questions by topic and difficulty — no signup walls or random PDFs, just open a question and go.</div>
         </div>
         <div class="toolkit-tile glass reveal">
           <span class="toolkit-tag">IN YOUR DASHBOARD</span>
@@ -1000,9 +1048,9 @@
         </div>
         <div class="toolkit-tile glass reveal">
           <span class="toolkit-tag">IN YOUR DASHBOARD</span>
-          <div class="toolkit-icon">🕘</div>
-          <div class="toolkit-title">My Reports</div>
-          <div class="toolkit-desc">Every interview, aptitude attempt and coding round — full transcripts, question-by-question review, and feedback, saved and revisit-able anytime.</div>
+          <div class="toolkit-icon">🏆</div>
+          <div class="toolkit-title">Leaderboard</div>
+          <div class="toolkit-desc">Ranked by your Intervyx Score — a blend of your Interview, Aptitude and Coding performance. See where you stand all-time, this month, or this week.</div>
         </div>
       </div>
     </div>
@@ -1192,7 +1240,7 @@
         <div class="aud-card glass reveal"><div class="aud-ico">🎓</div><div class="aud-title">Freshers &amp; campus placements</div><div class="aud-desc">Practise the HR and technical rounds, aptitude screening and coding tests that campus drives actually use &mdash; before your first real one.</div><div class="aud-tags"><span class="aud-tag">HR</span><span class="aud-tag">Technical</span><span class="aud-tag">Aptitude</span><span class="aud-tag">Coding</span></div></div>
         <div class="aud-card glass reveal"><div class="aud-ico">💼</div><div class="aud-title">Working professionals</div><div class="aud-desc">Switching jobs? Paste the job description, name your target company and let Arjun probe the skills and gaps that role cares about.</div><div class="aud-tags"><span class="aud-tag">JD mode</span><span class="aud-tag">Target company</span></div></div>
         <div class="aud-card glass reveal"><div class="aud-ico">🏛️</div><div class="aud-title">Government exam aspirants</div><div class="aud-desc">Rehearse the personality test or interview board for UPSC, SSC, Banking, Railway, Defence, State PSC, Teaching and Police &mdash; in English, Hindi or Hinglish.</div><div class="aud-tags"><span class="aud-tag">Biodata-based</span><span class="aud-tag">Scenario questions</span></div></div>
-        <div class="aud-card glass reveal"><div class="aud-ico">🏫</div><div class="aud-title">Colleges &amp; training institutes</div><div class="aud-desc">Give a whole batch structured interview practice, with an integrity report on every session. Your college shares student emails with us; students sign in from the College tab, set their own password and land under your college automatically &mdash; <a href="/contact" style="color:var(--hv-ink);text-decoration:underline;font-weight:600">get in touch</a>.</div><div class="aud-tags"><span class="aud-tag">College login</span><span class="aud-tag">Email-based access</span><span class="aud-tag">Seat limits</span><span class="aud-tag">Integrity reports</span></div></div>
+        <div class="aud-card glass reveal"><div class="aud-ico">🏫</div><div class="aud-title">Colleges &amp; training institutes</div><div class="aud-desc">Give a whole batch structured interview practice, with an integrity report on every session. Your college shares student emails with us; students sign in from the College tab, set their own password and land under your college automatically. Colleges on a plan also get a portal showing their students&rsquo; progress &mdash; <a href="/contact" style="color:var(--hv-ink);text-decoration:underline;font-weight:600">get in touch</a>.</div><div class="aud-tags"><span class="aud-tag">College login</span><span class="aud-tag">Email-based access</span><span class="aud-tag">Seat limits</span><span class="aud-tag">Integrity reports</span></div></div>
       </div>
     </div>
   </section>
