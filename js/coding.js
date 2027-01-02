@@ -109,12 +109,31 @@
    // organization users are unlimited and see nothing. The backend
    // enforces the limit on /start regardless of this banner.
    // ────────────────────────────────────────────
+   // Free tier: lock the round sizes above the limit. null = no limit.
+   function crLockCounts(max) {
+     document.querySelectorAll('.cr-count-chip').forEach(chip => {
+       const n = parseInt(chip.dataset.count, 10);
+       const locked = !!max && n > max;
+       chip.classList.toggle('locked', locked);
+       chip.textContent = locked ? `🔒 ${n}` : String(n);
+       chip.style.opacity = locked ? '0.5' : '';
+       chip.title = locked ? 'Available on a paid or college plan' : '';
+       if (locked && chip.classList.contains('active')) {
+         chip.classList.remove('active');
+         const top = document.querySelector(`.cr-count-chip[data-count="${max}"]`);
+         if (top) top.classList.add('active');
+         crSelectedCount = max;
+       }
+     });
+   }
+
    async function crRefreshAccess() {
      try {
        const a = await apiGet('/api/coding/access');
        const host = document.getElementById('crSetupScreen');
        const btn = document.getElementById('crStartBtn');
        let banner = document.getElementById('crTrialBanner');
+       crLockCounts(a.max_questions);
        if (!host || a.unlimited) {
          if (banner) banner.remove();
          return;
@@ -180,6 +199,10 @@
    document.getElementById('crCountRow').addEventListener('click', (e) => {
      const chip = e.target.closest('.cr-count-chip');
      if (!chip) return;
+     if (chip.classList.contains('locked')) {
+       showToast('🔒 More than 3 problems needs a paid or college plan.', true);
+       return;
+     }
      document.querySelectorAll('.cr-count-chip').forEach(c => c.classList.remove('active'));
      chip.classList.add('active');
      crSelectedCount = parseInt(chip.dataset.count, 10);

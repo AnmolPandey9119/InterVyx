@@ -644,6 +644,10 @@ def start_coding_round(
         )
 
     count = max(1, min(payload.count or 5, 15))
+    # Free tier: larger rounds are locked on the page; cap here too, so a
+    # hand-made request cannot get around the lock.
+    if access["max_questions"]:
+        count = min(count, access["max_questions"])
 
     q = db.query(QuestionBank).filter(
         QuestionBank.category == "coding",

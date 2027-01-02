@@ -45,6 +45,10 @@ FREE_INTERVIEWS = 2
 FREE_APTITUDE_ROUNDS = 2
 FREE_CODING_ROUNDS = 2
 
+# Most problems a free-tier user can pick in one Coding round. Paid-plan and
+# active-organization users are not limited.
+FREE_CODING_MAX_QUESTIONS = 3
+
 # Default per-student interview quota when admin creates an organization
 # without specifying one.
 DEFAULT_ORG_INTERVIEWS_PER_STUDENT = 60
@@ -268,6 +272,7 @@ def get_round_access(db: Session, user: User, kind: str) -> dict:
             "source": "organization" if (org and org["is_active"]) else "plan",
             "total": None, "used": 0, "remaining": None,
             "blocked_reason": None, "message": None,
+            "max_questions": None,
         }
 
     q = db.query(model).filter(model.user_id == user.id)
@@ -281,6 +286,7 @@ def get_round_access(db: Session, user: User, kind: str) -> dict:
         "can_start": remaining > 0, "unlimited": False, "source": "free",
         "total": free_total, "used": min(used, free_total), "remaining": remaining,
         "blocked_reason": None, "message": None,
+        "max_questions": FREE_CODING_MAX_QUESTIONS if kind == "coding" else None,
     }
     if remaining == 0:
         result.update(
