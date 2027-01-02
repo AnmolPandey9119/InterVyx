@@ -149,6 +149,9 @@ def start_aptitude_test(
         )
 
     count = max(1, min(payload.count or 10, 50))
+    # Free tier: cap the round size, whatever the browser asked for.
+    if access["max_questions"]:
+        count = min(count, access["max_questions"])
 
     q = db.query(QuestionBank).filter(
         QuestionBank.category == "aptitude",

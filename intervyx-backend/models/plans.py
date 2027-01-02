@@ -49,6 +49,10 @@ FREE_CODING_ROUNDS = 2
 # active-organization users are not limited.
 FREE_CODING_MAX_QUESTIONS = 3
 
+# Most questions a free-tier user can get in one Aptitude round. Paid-plan and
+# active-organization users are not limited by this.
+FREE_APTITUDE_MAX_QUESTIONS = 10
+
 # Default per-student interview quota when admin creates an organization
 # without specifying one.
 DEFAULT_ORG_INTERVIEWS_PER_STUDENT = 60
@@ -286,7 +290,7 @@ def get_round_access(db: Session, user: User, kind: str) -> dict:
         "can_start": remaining > 0, "unlimited": False, "source": "free",
         "total": free_total, "used": min(used, free_total), "remaining": remaining,
         "blocked_reason": None, "message": None,
-        "max_questions": FREE_CODING_MAX_QUESTIONS if kind == "coding" else None,
+        "max_questions": FREE_CODING_MAX_QUESTIONS if kind == "coding" else FREE_APTITUDE_MAX_QUESTIONS,
     }
     if remaining == 0:
         result.update(

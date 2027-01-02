@@ -81,12 +81,28 @@
    // organization users are unlimited and see nothing. The backend
    // enforces the limit on /start regardless of this banner.
    // ────────────────────────────────────────────
+   // Disables the question-count chips above the free-tier cap.
+   function aptLockCounts(max) {
+     document.querySelectorAll('.apt-count-chip').forEach(chip => {
+       const locked = !!max && parseInt(chip.dataset.count, 10) > max;
+       chip.classList.toggle('locked', locked);
+       chip.title = locked ? 'Available on paid plans' : '';
+       if (locked) chip.classList.remove('active');
+     });
+     if (max && aptSelectedCount > max) {
+       aptSelectedCount = max;
+       const chip = document.querySelector(`.apt-count-chip[data-count="${max}"]`);
+       if (chip) chip.classList.add('active');
+     }
+   }
+
    async function aptRefreshAccess() {
      try {
        const a = await apiGet('/api/aptitude/access');
        const host = document.getElementById('aptSetupScreen');
        const btn = document.getElementById('aptStartBtn');
        let banner = document.getElementById('aptTrialBanner');
+       aptLockCounts(a.unlimited ? null : a.max_questions);
        if (!host || a.unlimited) {
          if (banner) banner.remove();
          return;
@@ -101,7 +117,7 @@
        if (a.can_start) {
          banner.style.background = 'rgba(99,102,241,.08)';
          banner.style.borderColor = 'rgba(99,102,241,.35)';
-         banner.innerHTML = `🎟️ Free trial: <b>${a.remaining} of ${a.total}</b> Aptitude round${a.remaining === 1 ? '' : 's'} left.`;
+         banner.innerHTML = `🎟️ Free trial: <b>${a.remaining} of ${a.total}</b> Aptitude round${a.remaining === 1 ? '' : 's'} left, up to ${a.max_questions} questions each.`;
        } else {
          banner.style.background = 'rgba(239,68,68,.08)';
          banner.style.borderColor = 'rgba(239,68,68,.35)';
@@ -138,7 +154,7 @@
    });
    document.getElementById('aptCountRow').addEventListener('click', (e) => {
      const chip = e.target.closest('.apt-count-chip');
-     if (!chip) return;
+     if (!chip || chip.classList.contains('locked')) return;
      document.querySelectorAll('.apt-count-chip').forEach(c => c.classList.remove('active'));
      chip.classList.add('active');
      aptSelectedCount = parseInt(chip.dataset.count, 10);
